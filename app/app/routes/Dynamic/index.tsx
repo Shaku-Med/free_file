@@ -32,7 +32,7 @@ import Actions from "../Home/components/VideoCard/Actions";
 import VideoCard from "../Home/components/VideoCard";
 import { isAuthenticated } from "~/lib/Security/Password";
 import CommentSection from "./components/Comments/CommentSection";
-import AskPanel, { AskLauncher } from "./components/AskPanel";
+import AskPanel from "./components/AskPanel";
 import { FormattedText } from "~/components/FormattedText";
 import OriginalSoundCard from "./components/OriginalSoundCard";
 import AcoustidRecordingCard from "./components/AcoustidRecordingCard";
@@ -2017,6 +2017,8 @@ const DynamicPage = ({ is_modal }: DynamicPageProps) => {
         commentsOpen={isMobileDevice ? mobileCommentsOpen : undefined}
         onCommentsOpenChange={isMobileDevice ? setMobileCommentsOpen : undefined}
         onCommentCountDelta={handleCommentCountDelta}
+        onAskToggle={canAsk ? () => setAskOpen((o) => !o) : undefined}
+        askOpen={askOpen}
       />
         </div>
       </div>
@@ -2044,8 +2046,6 @@ const DynamicPage = ({ is_modal }: DynamicPageProps) => {
       >
         {descriptionBody(descriptionExpanded, false)}
       </div>
-
-      {canAsk && <AskLauncher open={askOpen} onToggle={() => setAskOpen((o) => !o)} />}
 
       {isMobileDevice ? (
         <NativeSheet open={descriptionSheetOpen} onOpenChange={setDescriptionSheetOpen}>

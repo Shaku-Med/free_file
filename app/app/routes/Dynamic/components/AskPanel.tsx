@@ -4,14 +4,13 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import { ArrowUp, BookOpen, Check, Copy, Hourglass, MessageCircleQuestionMark, Search, Square, SquarePen, X } from "lucide-react";
-import { motion, AnimatePresence, useDragControls, useReducedMotion } from "framer-motion";
+import { motion, AnimatePresence, animate, useDragControls, useMotionValue, useReducedMotion, type MotionStyle } from "framer-motion";
 import { useCloseOnTimestampSeek } from "~/lib/hooks/useCloseOnTimestampSeek";
 import { signedFetch } from "~/lib/Security/requestSigning.client";
 import { ASK_MESSAGES, askMessage } from "~/lib/askMessages";
@@ -508,41 +507,6 @@ function Ghost({ flight, onLanded }: { flight: Flight & { to: Rect }; onLanded: 
   );
 }
 
-/** The card on the page that opens the chat. */
-export function AskLauncher({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  return (
-    <button
-      {...{ [LAUNCHER_ATTR]: "" }}
-      type="button"
-      onClick={onToggle}
-      aria-expanded={open}
-      aria-controls={DOCK_ID}
-      className={cn(
-        "group flex w-full items-center gap-3 rounded-xl border border-border/70 px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:rounded-lg",
-        open ? "bg-muted" : "bg-background hover:bg-muted/50",
-      )}
-    >
-      <span
-        className={cn(
-          "flex size-8 shrink-0 items-center justify-center rounded-full transition-colors",
-          open ? "bg-background" : "bg-muted",
-        )}
-      >
-        <MessageCircleQuestionMark className="size-4 text-foreground/80" aria-hidden />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium text-foreground">Ask about this video</span>
-        <span className="block truncate text-xs text-muted-foreground">
-          {open ? "The chat is open" : "Get a summary or ask what happens, answered from the video itself"}
-        </span>
-      </span>
-      <span className="shrink-0 rounded-full px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors group-hover:text-foreground">
-        {open ? "Close" : "Ask"}
-      </span>
-    </button>
-  );
-}
-
 /**
  * The chat itself, floating at the side on wide screens (or filling a side
  * dock when docked) and as a sheet over the whole page on phones. It is mounted
@@ -556,6 +520,7 @@ export default function AskPanel({ open, onOpenChange, fileId, uniqueId, duratio
   const sheet = open && !wide;
   const keyboard = useKeyboardInsets(sheet);
   const drag = useDragControls();
+  const sheetY = useMotionValue(0);
   const dockRef = useRef<HTMLElement>(null);
   const [mounted, setMounted] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -831,17 +796,22 @@ export default function AskPanel({ open, onOpenChange, fileId, uniqueId, duratio
             drag={wide ? false : "y"}
             dragListener={false}
             dragControls={drag}
-            dragConstraints={{ top: 0, bottom: 0 }}
-            dragElastic={{ top: 0, bottom: 1 }}
+            // Bound at the top only: a bottom bound springs back the moment the
+            // finger lifts, tugging a closing sheet up before its exit starts.
+            dragConstraints={{ top: 0 }}
+            dragElastic={{ top: 0 }}
             onDragEnd={(_, info) => {
               if (info.offset.y > 120 || (info.offset.y > 48 && info.velocity.y > 600)) close();
+              else animate(sheetY, 0, reduce ? { duration: 0.15 } : SPRING);
             }}
             initial={reduce || inline ? { opacity: 0 } : wide ? { opacity: 0, x: 28, scale: 0.98 } : { y: "100%" }}
             animate={reduce || inline ? { opacity: 1 } : wide ? { opacity: 1, x: 0, scale: 1 } : { y: 0 }}
             exit={reduce || inline ? { opacity: 0 } : wide ? { opacity: 0, x: 28, scale: 0.98 } : { y: "100%" }}
             transition={reduce || inline ? { duration: 0.15 } : SPRING}
             style={
-              wide ? undefined : ({ "--kb-top": `${keyboard.top}px`, "--kb-bottom": `${keyboard.bottom}px` } as CSSProperties)
+              wide
+                ? undefined
+                : ({ y: sheetY, "--kb-top": `${keyboard.top}px`, "--kb-bottom": `${keyboard.bottom}px` } as MotionStyle)
             }
             className={cn(
               "flex flex-col overflow-hidden outline-none",

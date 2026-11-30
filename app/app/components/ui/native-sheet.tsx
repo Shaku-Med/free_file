@@ -13,6 +13,41 @@ const FULL = 1
 const PHONE_QUERY = "(max-width: 699px)"
 /** Above everything else on the page, players and their own menus included. */
 const SHEET_Z = 2147483647
+/** Less hidden than this is the browser's toolbar moving, not a keyboard. */
+const KEYBOARD_MIN = 120
+
+/** Where the on-screen keyboard leaves the sheet: the gap under it and the height still visible. */
+type Keyboard = { bottom: number; visible: number }
+
+/**
+ * The keyboard, read from the visual viewport. An installed iOS app pans that
+ * viewport when a field takes focus, which vaul's own keyboard fix ignores, so
+ * a sheet pinned with `bottom` and `100dvh` ended up partly off screen.
+ */
+function useKeyboard(active: boolean): Keyboard | null {
+  const [keyboard, setKeyboard] = React.useState<Keyboard | null>(null)
+  React.useEffect(() => {
+    const vv = window.visualViewport
+    if (!active || !vv) return
+    const sync = () => {
+      const hidden = window.innerHeight - vv.height
+      const next =
+        hidden > KEYBOARD_MIN && vv.scale < 1.01
+          ? { bottom: Math.max(0, Math.round(hidden - vv.offsetTop)), visible: Math.round(vv.height) }
+          : null
+      setKeyboard((prev) => (prev?.bottom === next?.bottom && prev?.visible === next?.visible ? prev : next))
+    }
+    sync()
+    vv.addEventListener("resize", sync)
+    vv.addEventListener("scroll", sync)
+    return () => {
+      vv.removeEventListener("resize", sync)
+      vv.removeEventListener("scroll", sync)
+      setKeyboard(null)
+    }
+  }, [active])
+  return keyboard
+}
 
 function useMedia(query: string) {
   const [matches, setMatches] = React.useState(false)
@@ -40,6 +75,8 @@ type SheetState = {
   snap: number | string | null
   /** A sheet whose content fits under the half detent is sized to its content instead. */
   fitTo: (height: number | null) => void
+  /** Set while the on-screen keyboard is up. */
+  keyboard: Keyboard | null
 }
 
 const SheetContext = React.createContext<SheetState | null>(null)
@@ -47,6 +84,11 @@ const SheetContext = React.createContext<SheetState | null>(null)
 /** Non-null inside a native sheet, so dialog and menu parts know to render as its pieces. */
 export function useNativeSheet() {
   return React.useContext(SheetContext)
+}
+
+/** For a dialog of its own opened from inside a sheet: its parts render as themselves. */
+export function OutsideNativeSheet({ children }: { children?: React.ReactNode }) {
+  return <SheetContext.Provider value={null}>{children}</SheetContext.Provider>
 }
 
 type RootProps = {
@@ -77,7 +119,9 @@ export function NativeSheet({ open: openProp, defaultOpen, onOpenChange, modal =
   const [fit, setFit] = React.useState<number | null>(null)
   const fitRef = React.useRef<number | null>(null)
   const [active, setActive] = React.useState<number | string | null>(MEDIUM)
-  const snapPoints = fit ? [`${fit}px`] : [MEDIUM, FULL]
+  // Kept stable: vaul moves the sheet back to its detent whenever this array
+  // changes, so a new one on every render pulled it up mid drag or mid close.
+  const snapPoints = React.useMemo(() => (fit ? [`${fit}px`] : [MEDIUM, FULL]), [fit])
 
   const fitTo = React.useCallback((height: number | null) => {
     const was = fitRef.current
@@ -94,9 +138,19 @@ export function NativeSheet({ open: openProp, defaultOpen, onOpenChange, modal =
     if (open) setActive(fitRef.current !== null ? `${fitRef.current}px` : MEDIUM)
   }, [open])
 
+  // vaul resets the detent half a second after closing, while the sheet is
+  // still sliding out, which nudges it; reopening resets it anyway.
+  const openRef = React.useRef(open)
+  openRef.current = open
+  const onSnap = React.useCallback((snap: number | string | null) => {
+    if (openRef.current) setActive(snap)
+  }, [])
+
+  const keyboard = useKeyboard(open)
+
   const state = React.useMemo<SheetState>(
-    () => ({ close: () => setOpen(false), full: active === FULL, snap: active, fitTo }),
-    [setOpen, active, fitTo],
+    () => ({ close: () => setOpen(false), full: active === FULL, snap: active, fitTo, keyboard }),
+    [setOpen, active, fitTo, keyboard],
   )
 
   return (
@@ -106,8 +160,9 @@ export function NativeSheet({ open: openProp, defaultOpen, onOpenChange, modal =
       modal={modal}
       snapPoints={snapPoints}
       activeSnapPoint={active}
-      setActiveSnapPoint={setActive}
+      setActiveSnapPoint={onSnap}
       fadeFromIndex={0}
+      repositionInputs={false}
     >
       <SheetContext.Provider value={state}>{children}</SheetContext.Provider>
     </Vaul.Root>
@@ -151,6 +206,9 @@ export const NativeSheetContent = React.forwardRef<HTMLDivElement, ContentProps>
   const fitTo = sheet?.fitTo
   // Room left above the sheet at full height.
   const gap = material ? 16 : 10
+  const keyboard = sheet?.keyboard ?? null
+  const keyboardRef = React.useRef(keyboard)
+  keyboardRef.current = keyboard
   const measured = React.useCallback(
     (el: HTMLDivElement | null) => {
       if (!el || !fitTo) return
@@ -159,6 +217,8 @@ export const NativeSheetContent = React.forwardRef<HTMLDivElement, ContentProps>
         return
       }
       const measure = () => {
+        // The keyboard squeezes the sheet without changing what's in it.
+        if (keyboardRef.current) return
         const height = Math.ceil(el.getBoundingClientRect().height)
         // A detent counts from the window's top, but the sheet stops short of it by the gap and the
         // notch's safe area (about 59px in the home screen app), so both go on top of the content.
@@ -175,9 +235,21 @@ export const NativeSheetContent = React.forwardRef<HTMLDivElement, ContentProps>
   )
   // The part of the sheet on screen at its detent: the rest hangs below the window.
   const snap = sheet?.snap
+  // With the keyboard up the sheet sits on top of it, and a detent taller than
+  // what is still visible gives up the difference so its top stays on screen.
+  const snapHeight = keyboard
+    ? typeof snap === "number"
+      ? snap * window.innerHeight
+      : typeof snap === "string"
+        ? parseFloat(snap)
+        : window.innerHeight
+    : 0
+  const squeeze = keyboard ? Math.max(0, snapHeight - keyboard.visible) : 0
   const visible =
     typeof snap === "number"
-      ? `calc(${snap * 100}dvh - env(safe-area-inset-top) - ${gap}px)`
+      ? keyboard
+        ? `calc(${Math.min(snapHeight, keyboard.visible)}px - env(safe-area-inset-top) - ${gap}px)`
+        : `calc(${snap * 100}dvh - env(safe-area-inset-top) - ${gap}px)`
       : typeof snap === "string"
         ? `calc(${snap} - ${gap}px)`
         : undefined
@@ -221,11 +293,18 @@ export const NativeSheetContent = React.forwardRef<HTMLDivElement, ContentProps>
         ref={ref}
         aria-describedby={undefined}
         className={cn("fixed inset-x-0 bottom-0 flex flex-col outline-none", className)}
-        style={{
-          ...style,
-          zIndex: SHEET_Z,
-          height: `calc(100dvh - env(safe-area-inset-top) - ${gap}px)`,
-        }}
+        style={
+          {
+            ...style,
+            zIndex: SHEET_Z,
+            height: keyboard
+              ? `calc(${window.innerHeight - squeeze}px - env(safe-area-inset-top) - ${gap}px)`
+              : `calc(100dvh - env(safe-area-inset-top) - ${gap}px)`,
+            ...(keyboard ? { bottom: keyboard.bottom } : null),
+            // The home indicator's room, which the keyboard covers while it is up.
+            "--sheet-inset-bottom": keyboard ? "0px" : "env(safe-area-inset-bottom)",
+          } as React.CSSProperties
+        }
         {...props}
       >
         <div
@@ -267,7 +346,7 @@ export const NativeSheetContent = React.forwardRef<HTMLDivElement, ContentProps>
               className={cn(
                 fill
                   ? "flex min-h-0 flex-1 flex-col"
-                  : "min-h-0 overflow-y-auto overscroll-contain pb-[calc(env(safe-area-inset-bottom)+16px)]",
+                  : "min-h-0 overflow-y-auto overscroll-contain pb-[calc(var(--sheet-inset-bottom)+16px)]",
                 !title && "pt-6",
                 bodyClassName,
               )}
