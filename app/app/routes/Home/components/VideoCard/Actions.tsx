@@ -128,7 +128,7 @@ export interface ActionsProps {
   reelDensity?: "comfortable" | "compact" | "minimal";
   /** Ref to the reel like icon (for double-tap fly-to-target animation). */
   reelLikeIconRef?: React.RefObject<HTMLSpanElement | null>;
-  /** Reel rail only: shows an Ask button that toggles the page's Ask panel. */
+  /** Shows an Ask button (reel rail and watch page row) that toggles the page's Ask panel. */
   onAskToggle?: () => void;
   askOpen?: boolean;
 }
@@ -711,6 +711,22 @@ export default function Actions({
         <span className={countClass}>{formatNumber(commentCount)}</span>
       </button>
       )}
+
+      {onAskToggle ? (
+        <button
+          // Marks it as an Ask launcher, so closing the panel returns focus here.
+          data-ask-launcher=""
+          type="button"
+          className={cn(pillOuter, askOpen && "bg-accent/70")}
+          onClick={onAskToggle}
+          aria-expanded={askOpen}
+          aria-controls="ask-dock"
+          aria-label={askOpen ? "Close Ask" : "Ask about this video"}
+        >
+          <MessageCircleQuestionMark className="h-[1.125rem] w-[1.125rem] shrink-0" aria-hidden />
+          <span>Ask</span>
+        </button>
+      ) : null}
 
       {shareSaveInRow ? (
         <>

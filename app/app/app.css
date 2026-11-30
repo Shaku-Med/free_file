@@ -201,7 +201,8 @@ html[data-reel-fullscreen] [data-app-chrome] {
 }
 
 /* iOS 26 Liquid Glass: clear, strongly blurred, a bright rim and a soft lift. */
-.tabbar-glass {
+.tabbar-glass,
+.toaster-glass [data-sonner-toast][data-styled="true"] {
   --tabbar-rim: rgb(255 255 255 / 0.7);
   --tabbar-edge: rgb(0 0 0 / 0.06);
   --tabbar-lift: rgb(0 0 0 / 0.16);
@@ -253,7 +254,8 @@ html[data-reel-fullscreen] [data-app-chrome] {
   box-shadow: 0 -0.5px 0 0 var(--tabbar-hairline);
 }
 
-.dark .tabbar-glass {
+.dark .tabbar-glass,
+.dark .toaster-glass [data-sonner-toast][data-styled="true"] {
   --tabbar-rim: rgb(255 255 255 / 0.16);
   --tabbar-edge: rgb(255 255 255 / 0.05);
   --tabbar-lift: rgb(0 0 0 / 0.55);
@@ -263,7 +265,8 @@ html[data-reel-fullscreen] [data-app-chrome] {
   --tabbar-hairline: rgb(255 255 255 / 0.16);
 }
 @media (prefers-color-scheme: dark) {
-  .system .tabbar-glass {
+  .system .tabbar-glass,
+  .system .toaster-glass [data-sonner-toast][data-styled="true"] {
     --tabbar-rim: rgb(255 255 255 / 0.16);
     --tabbar-edge: rgb(255 255 255 / 0.05);
     --tabbar-lift: rgb(0 0 0 / 0.55);
@@ -276,9 +279,125 @@ html[data-reel-fullscreen] [data-app-chrome] {
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .tabbar-glass,
-  .tabbar-ios {
+  .tabbar-ios,
+  .toaster-glass [data-sonner-toast][data-styled="true"] {
     background-color: color-mix(in oklab, var(--background) 96%, transparent);
   }
+}
+
+/* Phone toasts in the system's shape. iPhone: a capsule centred under the
+   Dynamic Island that fits its text, frosted on older iOS and Liquid Glass
+   (above) on iOS 26. */
+.toaster-ios [data-sonner-toast][data-styled="true"],
+.toaster-glass [data-sonner-toast][data-styled="true"] {
+  left: 0;
+  right: 0;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 50px;
+  margin-inline: auto;
+  padding: 9px 20px;
+  gap: 10px;
+  border: 0;
+  border-radius: 25px;
+  color: var(--foreground);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+@media (max-width: 600px) {
+  /* Sonner's phone toaster overhangs the right edge by its left margin, so centre on the screen. */
+  .toaster-ios [data-sonner-toast][data-styled="true"],
+  .toaster-glass [data-sonner-toast][data-styled="true"] {
+    right: calc(var(--mobile-offset-left) + var(--mobile-offset-right));
+    max-width: calc(100% - var(--mobile-offset-left) - var(--mobile-offset-right));
+  }
+}
+.toaster-ios [data-sonner-toast][data-styled="true"] {
+  background-color: color-mix(in oklab, var(--popover) 86%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.8);
+  backdrop-filter: blur(20px) saturate(1.8);
+  box-shadow:
+    0 0 0 0.5px color-mix(in oklab, var(--foreground) 8%, transparent),
+    0 10px 30px -8px rgb(0 0 0 / 0.25);
+}
+:is(.toaster-ios, .toaster-glass) [data-sonner-toast][data-styled="true"] [data-title] {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  letter-spacing: -0.01em;
+}
+:is(.toaster-ios, .toaster-glass) [data-sonner-toast][data-styled="true"] [data-description] {
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 18px;
+}
+:is(.toaster-ios, .toaster-glass) [data-sonner-toast][data-styled="true"]:has(> [data-icon]) {
+  padding-inline-start: 15px;
+}
+:is(.toaster-ios, .toaster-glass) [data-sonner-toast][data-styled="true"] [data-icon] {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+:is(.toaster-ios, .toaster-glass) [data-sonner-toast][data-styled="true"] [data-icon] svg {
+  width: 20px;
+  height: 20px;
+}
+:is(.toaster-ios, .toaster-glass) [data-sonner-toast][data-styled="true"] [data-button] {
+  height: 30px;
+  margin-inline-start: 6px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* Android: Material 3's snackbar, on the inverse surface with an inverse
+   primary text action, no icon. */
+.toaster-material [data-sonner-toast][data-styled="true"] {
+  min-height: 48px;
+  padding: 14px 16px;
+  gap: 12px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--foreground);
+  color: var(--background);
+  box-shadow:
+    0 3px 5px -1px rgb(0 0 0 / 0.2),
+    0 6px 10px 0 rgb(0 0 0 / 0.14),
+    0 1px 18px 0 rgb(0 0 0 / 0.12);
+  font-family: system-ui, Roboto, sans-serif;
+  transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+.toaster-material [data-sonner-toast][data-styled="true"] [data-icon] {
+  display: none;
+}
+.toaster-material [data-sonner-toast][data-styled="true"] [data-title] {
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  letter-spacing: 0.016em;
+}
+.toaster-material [data-sonner-toast][data-styled="true"] [data-description] {
+  color: color-mix(in oklab, var(--background) 78%, transparent);
+  font-size: 14px;
+  line-height: 20px;
+}
+.toaster-material [data-sonner-toast][data-styled="true"] [data-button] {
+  height: 36px;
+  margin-inline: 4px -8px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  background: transparent;
+  color: color-mix(in oklab, var(--primary) 70%, var(--background));
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.007em;
+}
+.toaster-material [data-sonner-toast][data-styled="true"] [data-button]:active {
+  background: color-mix(in oklab, var(--background) 12%, transparent);
 }
 
 /* Frosted glass for menus/dropdowns that works in Firefox too. Tailwind's

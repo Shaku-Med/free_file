@@ -113,10 +113,6 @@ const LOOKS = {
   sideSheet: {
     material: "border-0 rounded-e-2xl",
   },
-  toast: {
-    ios: "rounded-[22px]",
-    material: "rounded-xl",
-  },
 } satisfies Record<string, Look>;
 
 export type DevicePart = keyof typeof LOOKS;

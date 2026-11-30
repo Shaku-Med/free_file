@@ -10,6 +10,7 @@ import {
   NativeSheetDescription,
   NativeSheetTitle,
   NativeSheetTrigger,
+  OutsideNativeSheet,
   useNativeSheet,
   useSheetsOnPhone,
 } from "./native-sheet"
@@ -21,11 +22,18 @@ import {
  */
 function Dialog({
   presentation = "sheet",
+  children,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Root> & { presentation?: "sheet" | "fullscreen" }) {
   const phone = useSheetsOnPhone()
-  if (phone && presentation === "sheet") return <NativeSheet open={props.open} defaultOpen={props.defaultOpen} onOpenChange={props.onOpenChange} modal={props.modal}>{props.children}</NativeSheet>
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />
+  if (phone && presentation === "sheet") return <NativeSheet open={props.open} defaultOpen={props.defaultOpen} onOpenChange={props.onOpenChange} modal={props.modal}>{children}</NativeSheet>
+  // Opened from inside a sheet (a comment's image viewer), its parts would
+  // otherwise render as that sheet's and take over its drag handle.
+  return (
+    <DialogPrimitive.Root data-slot="dialog" {...props}>
+      <OutsideNativeSheet>{children}</OutsideNativeSheet>
+    </DialogPrimitive.Root>
+  )
 }
 
 function DialogTrigger({
