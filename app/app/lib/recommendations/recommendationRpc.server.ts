@@ -1,8 +1,8 @@
 import db from "~/lib/Database/supabase";
 
 /**
- * Feed and related lists, ranked with the viewer's taste vector
- * (database/migrations/taste_vector_recommendations.sql).
+ * Feed, related and reel lists, ranked with the viewer's taste vector
+ * (database/migrations/taste_vector_recommendations.sql and reel_feed_taste.sql).
  *
  * That SQL is run by hand, so this ships ahead of it safely: until the new
  * functions exist, every call quietly lands on the original ones. If the new
@@ -14,12 +14,19 @@ import db from "~/lib/Database/supabase";
 const TASTE_AWARE = {
   get_feed: "get_feed_v8",
   get_related: "get_related_v7",
+  get_reel_feed: "get_reel_feed_v3",
 } as const;
 
 type RecommendationFn = keyof typeof TASTE_AWARE;
 
+const MIGRATION: Record<RecommendationFn, string> = {
+  get_feed: "taste_vector_recommendations.sql",
+  get_related: "taste_vector_recommendations.sql",
+  get_reel_feed: "reel_feed_taste.sql",
+};
+
 /** Parameters only the new functions understand; stripped for the fallback. */
-const TASTE_ONLY_PARAMS = ["p_taste_weight"];
+const TASTE_ONLY_PARAMS = ["p_taste_weight", "p_session_liked", "p_session_skipped"];
 
 /**
  * Added to the new functions later (feed_media_filter.sql). Until that runs the
@@ -83,7 +90,7 @@ export async function recommendationRpc(
     reportOnce(`${preferred}:missing`, () =>
       console.warn(
         `[recommendations] ${preferred} is not in the database yet, using ${fn}. ` +
-          "Run database/migrations/taste_vector_recommendations.sql to enable taste ranking.",
+          `Run database/migrations/${MIGRATION[fn]} to enable taste ranking.`,
       ),
     );
   } else {
@@ -96,7 +103,7 @@ export async function recommendationRpc(
   const fallback: RpcResult = await db.rpc(fn, legacy);
   // The old functions do not shelve shorts. With no shelf id the page groups
   // them the way it always has instead of showing one short per shelf.
-  if (Array.isArray(fallback.data)) {
+  if (fn !== "get_reel_feed" && Array.isArray(fallback.data)) {
     for (const row of fallback.data) row.feed_reel_cluster_id = null;
   }
   return fallback;

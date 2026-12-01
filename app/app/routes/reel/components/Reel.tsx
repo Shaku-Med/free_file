@@ -81,6 +81,12 @@ const REEL_AMB_MASKRadial = `radial-gradient(ellipse 118% 98% at 50% 50%,
   rgba(0,0,0,0.02) 91%,
   transparent 100%)`;
 
+/** Swiped away sooner than this, a reel was skipped: too quick to have watched it. */
+const SKIP_MS = 2000;
+/** Stayed this long, or for most of a shorter reel, and it was watched through. */
+const WATCHED_MS = 15_000;
+const WATCHED_SHARE = 0.8;
+
 interface ReelProps {
   initialItems?: FileType[];
   /** SSR / `/reel/:uniqueId` loader: viewer like & dislike ids (lowercased UUID strings). */
@@ -116,11 +122,16 @@ const Reel = ({ initialItems: routeItems, initialUserActions, profileReelContext
   const feedSeedRef = useRef<string>(newReelFeedSeed());
   /** Reels the viewer has scrolled through this session (last = most recently left). */
   const watchedReelIdsRef = useRef<string[]>([]);
+  /** Of those, the ones watched through and the ones skipped; they steer the next page. */
+  const sessionLikedRef = useRef<string[]>([]);
+  const sessionSkippedRef = useRef<string[]>([]);
   /** Active reel + categories; updated on each swipe for session steering. */
   const prevReelRef = useRef<{
     fileId: string;
     categories?: string[];
     ownerId?: string;
+    /** Seconds, when known. */
+    duration?: number;
     enteredAt: number;
   } | null>(null);
   /** Watch signals waiting to be flushed to /api/watch-signals (signed-in only). */
@@ -219,6 +230,12 @@ const Reel = ({ initialItems: routeItems, initialUserActions, profileReelContext
         if (!following && watchedReelIds.length > 0) {
           params.set("watched_ids", JSON.stringify(watchedReelIds.slice(-50)));
         }
+        if (!following && sessionLikedRef.current.length > 0) {
+          params.set("session_liked", JSON.stringify(sessionLikedRef.current));
+        }
+        if (!following && sessionSkippedRef.current.length > 0) {
+          params.set("session_skipped", JSON.stringify(sessionSkippedRef.current));
+        }
         if (following) {
           params.set("feed", "following");
           params.set("following_cursor_pos", String(followingCursorRef.current));
@@ -237,8 +254,10 @@ const Reel = ({ initialItems: routeItems, initialUserActions, profileReelContext
           if (following) return null;
           if (profileCtx && !profileExhaustedRef.current) return null;
           if (append) {
-            const current = itemsRef.current[itemsRef.current.length - 1];
-            if (current?.id) return String(current.id).toLowerCase();
+            // More like the last reel they watched through. The last one loaded
+            // is still ahead of them, so it says nothing about what they want.
+            const liked = sessionLikedRef.current;
+            return liked.length > 0 ? liked[liked.length - 1] : null;
           }
           const seed = initialItems?.[0];
           if (seed?.id) return String(seed.id).toLowerCase();
@@ -494,13 +513,23 @@ const Reel = ({ initialItems: routeItems, initialUserActions, profileReelContext
 
       const prev = prevReelRef.current;
       if (prev && prev.fileId !== info.fileId) {
-        // Left the previous reel → treat it as watched: bias the session toward
-        // its categories and remember it so we don't keep re-serving it.
-        personalizationService.trackSessionWatch(prev.fileId, prev.categories ?? null);
+        // Left the previous reel: remember it so it isn't served again, and
+        // let how long they stayed decide which way it steers the session.
         const idLower = prev.fileId.toLowerCase();
-        const without = watchedReelIdsRef.current.filter((x) => x !== idLower);
-        without.push(idLower);
-        watchedReelIdsRef.current = without.slice(-50);
+        const remember = (list: string[], max: number) => [...list.filter((x) => x !== idLower), idLower].slice(-max);
+        // Swiping back through earlier reels passes them quickly; that isn't a skip.
+        const revisit = watchedReelIdsRef.current.includes(idLower);
+        watchedReelIdsRef.current = remember(watchedReelIdsRef.current, 50);
+
+        const dwellMs = Math.max(0, Date.now() - prev.enteredAt);
+        const watchedMs = prev.duration ? Math.min(WATCHED_MS, prev.duration * 1000 * WATCHED_SHARE) : WATCHED_MS;
+        if (dwellMs >= watchedMs) {
+          personalizationService.trackSessionWatch(prev.fileId, prev.categories ?? null);
+          sessionLikedRef.current = remember(sessionLikedRef.current, 12);
+          sessionSkippedRef.current = sessionSkippedRef.current.filter((x) => x !== idLower);
+        } else if (dwellMs < SKIP_MS && !revisit) {
+          sessionSkippedRef.current = remember(sessionSkippedRef.current, 20);
+        }
 
         // Long-term taste: queue the watch for /api/watch-signals (writes the
         // impressions + interest + creator-affinity tables the feed ranks on).
@@ -519,6 +548,7 @@ const Reel = ({ initialItems: routeItems, initialUserActions, profileReelContext
         fileId: info.fileId,
         categories: info.categories,
         ownerId: info.ownerId,
+        duration: info.duration,
         enteredAt: Date.now(),
       };
     },
