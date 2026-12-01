@@ -50,6 +50,18 @@ function parseExcludeIds(url: URL): string[] {
   return parseIdsParam(raw);
 }
 
+/** A JSON array of file ids, oldest first: keeps the valid ones, newest `max` only. */
+function parseUuidList(param: string | null, max: number): string[] {
+  if (!param || param.length > 20_000) return [];
+  try {
+    const parsed: unknown = JSON.parse(param);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((id): id is string => typeof id === 'string' && isValidUUID(id)).slice(-max);
+  } catch {
+    return [];
+  }
+}
+
 function isReelRow(file: Record<string, unknown>): boolean {
   const v = file.is_reel;
   return v === true || v === 1 || v === 'true' || v === 't';
@@ -368,17 +380,10 @@ export const loader = async ({ request }: { request: Request }) => {
         })()
       : [];
 
-    const watchedIdsParam = url.searchParams.get('watched_ids');
-    const watchedIds: string[] = watchedIdsParam
-      ? (() => {
-          try {
-            const parsed = JSON.parse(watchedIdsParam);
-            return Array.isArray(parsed)
-              ? parsed.filter((id: unknown) => typeof id === 'string' && isValidUUID(id)).slice(0, 50)
-              : [];
-          } catch { return []; }
-        })()
-      : [];
+    const watchedIds = parseUuidList(url.searchParams.get('watched_ids'), 50);
+    // This session: reels watched through steer toward similar ones, quick skips away.
+    const sessionLiked = parseUuidList(url.searchParams.get('session_liked'), 12);
+    const sessionSkipped = parseUuidList(url.searchParams.get('session_skipped'), 20);
 
     const contextFileId =
       !profileModeActive &&
@@ -434,9 +439,11 @@ export const loader = async ({ request }: { request: Request }) => {
         ...(maxDuration != null && Number.isFinite(maxDuration) && maxDuration > 0 ? { p_max_duration: maxDuration } : {}),
         ...(sessionCats.length > 0 ? { p_session_cats: sessionCats } : {}),
         ...(watchedIds.length > 0 ? { p_watched_ids: watchedIds } : {}),
+        ...(sessionLiked.length > 0 ? { p_session_liked: sessionLiked } : {}),
+        ...(sessionSkipped.length > 0 ? { p_session_skipped: sessionSkipped } : {}),
       };
 
-      const { data: reelFeed, error } = await db.rpc('get_reel_feed', reelParams);
+      const { data: reelFeed, error } = await recommendationRpc('get_reel_feed', reelParams);
       if (error) {
         console.error('Reel feed RPC error:', error);
         return new Response(JSON.stringify({ error: 'Failed to fetch reel feed' }), {
