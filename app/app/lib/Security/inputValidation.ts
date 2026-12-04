@@ -68,32 +68,29 @@ export function sanitizeFilePath(path: string | null | undefined): string | null
     return null;
   }
 
-  // Remove null bytes
-  let sanitized = path.replace(/\0/g, '');
-  
-  // Remove path traversal sequences
-  sanitized = sanitized.replace(/\.\./g, '');
-  sanitized = sanitized.replace(/\/\.\./g, '');
-  sanitized = sanitized.replace(/\.\.\//g, '');
-  
-  // Remove leading/trailing slashes
-  sanitized = sanitized.replace(/^\/+|\/+$/g, '');
-  
-  // Limit length
-  if (sanitized.length > 500) {
+  if (path.length > 1000) {
     return null;
   }
 
-  // Allow Unicode characters (including emojis) but block dangerous characters
-  // Block: control characters, path traversal, and shell injection characters
-  // This approach allows international characters and emojis in filenames
-  const dangerousChars = /[\x00-\x1F\x7F<>'"`;\\|&$!*?{}]/;
-  if (dangerousChars.test(sanitized)) {
+  let start = 0;
+  let end = path.length;
+  while (start < end && path[start] === '/') start++;
+  while (end > start && path[end - 1] === '/') end--;
+  const sanitized = path.slice(start, end);
+
+  if (sanitized.length === 0 || sanitized.length > 500) {
     return null;
   }
-  
-  // Ensure the path is not empty after sanitization
-  if (sanitized.length === 0) {
+
+  // Unicode names (emoji included) are fine; control and shell characters are not.
+  if (/[\x00-\x1F\x7F<>'"`;\\|&$!*?{}]/.test(sanitized)) {
+    return null;
+  }
+
+  // Traversal is refused rather than stripped, so a caller never gets back a
+  // different path than the one it passed in.
+  const isDotSegment = (segment: string) => /^(?:\.|%2e){1,2}$/i.test(segment);
+  if (sanitized.split('/').some(isDotSegment)) {
     return null;
   }
 
@@ -149,11 +146,18 @@ export function validatePagination(
 export function sanitizeCommentContent(content: string | null | undefined, maxLength: number = 5000): string {
   const sanitized = sanitizeString(content, maxLength);
   
-  // Remove script tags and event handlers
-  return sanitized
-    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
-    .replace(/on\w+\s*=/gi, '')
-    .replace(/javascript:/gi, '');
+  // Comments render as text, so this is a second line of defence. It repeats
+  // until nothing changes, because one pass over `<scr<script>ipt>` leaves a tag.
+  let out = sanitized;
+  let previous: string;
+  do {
+    previous = out;
+    out = out
+      .replace(/<\/?[a-z!][^<>]*>/gi, '')
+      .replace(/\bon\w+\s*=/gi, '')
+      .replace(/(?:javascript|vbscript)\s*:/gi, '');
+  } while (out !== previous);
+  return out;
 }
 
 /**

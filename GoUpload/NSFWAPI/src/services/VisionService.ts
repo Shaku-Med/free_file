@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import dotenv from 'dotenv';
 import { CaptionService } from './CaptionService.js';
 dotenv.config();
@@ -158,7 +159,7 @@ export class VisionService {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       let idx: number;
       do {
-        idx = Math.floor(Math.random() * this.apiKeys.length);
+        idx = randomInt(this.apiKeys.length);
       } while (tried.has(idx) && tried.size < this.apiKeys.length);
       tried.add(idx);
 

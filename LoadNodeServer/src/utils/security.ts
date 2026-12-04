@@ -21,32 +21,3 @@ export const getCookie = (name: string, req: Request | any): string | null => {
         return null;
     }
 };
-
-export const sanitizeFilePath = (path: string | null | undefined): string | null => {
-    if (!path || typeof path !== 'string') {
-        return null;
-    }
-
-    let sanitized = path.replace(/\0/g, '');
-    
-    sanitized = sanitized.replace(/\.\./g, '');
-    sanitized = sanitized.replace(/\/\.\./g, '');
-    sanitized = sanitized.replace(/\.\.\//g, '');
-    
-    sanitized = sanitized.replace(/^\/+|\/+$/g, '');
-    
-    if (sanitized.length > 500) {
-        return null;
-    }
-
-    const dangerousChars = /[\x00-\x1F\x7F<>'"`;\\|&$!*?{}]/;
-    if (dangerousChars.test(sanitized)) {
-        return null;
-    }
-    
-    if (sanitized.length === 0) {
-        return null;
-    }
-
-    return sanitized;
-};

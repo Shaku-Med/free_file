@@ -178,7 +178,7 @@ func main() {
 		log.Fatal("GITHUB_REPO must be set when GITHUB_TOKEN and GITHUB_OWNER are set")
 	}
 
-	strikeMax := int(env.GetInt64("NSFW_STRIKE_MAX", 20))
+	strikeMax := env.GetInt("NSFW_STRIKE_MAX", 20)
 	strikeWindow := time.Duration(env.GetInt64("NSFW_STRIKE_WINDOW_SEC", 3600)) * time.Second
 	nsfwStrikes := nsfwstrikes.New(q.Redis(), strikeMax, strikeWindow)
 	if nsfwStrikes.Enabled() {
@@ -238,9 +238,9 @@ func main() {
 	}
 	w := worker.New(q, appLog, wcfg)
 	pool := worker.NewPool(w, worker.PoolConfig{
-		MinWorkers:     int(env.GetInt64("WORKER_MIN", 1)),
-		MaxWorkers:     int(env.GetInt64("WORKER_MAX", 6)),
-		InitialWorkers: int(env.GetInt64("WORKER_INITIAL", 2)),
+		MinWorkers:     env.GetInt("WORKER_MIN", 1),
+		MaxWorkers:     env.GetInt("WORKER_MAX", 6),
+		InitialWorkers: env.GetInt("WORKER_INITIAL", 2),
 	})
 	pool.Start()
 

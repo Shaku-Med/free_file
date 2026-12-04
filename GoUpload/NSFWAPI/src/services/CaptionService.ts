@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import dotenv from 'dotenv';
 dotenv.config();
 
@@ -196,7 +197,7 @@ export class CaptionService {
     for (let i = 0; i < maxAttempts; i++) {
       let idx: number;
       do {
-        idx = Math.floor(Math.random() * cfg.apiKeys.length);
+        idx = randomInt(cfg.apiKeys.length);
       } while (tried.has(idx) && tried.size < cfg.apiKeys.length);
       tried.add(idx);
       try {
@@ -229,7 +230,7 @@ export class CaptionService {
     const cfg = this.cfg;
     let lastError = 'no answer';
     for (let attempt = 1; deadline - Date.now() > 1_000; attempt++) {
-      const idx = Math.floor(Math.random() * cfg.apiKeys.length);
+      const idx = randomInt(cfg.apiKeys.length);
       try {
         const raw = await this.callProvider(cfg.apiKeys[idx], imageBase64, cfg, {
           prompt: GORE_PROMPT,

@@ -1,5 +1,5 @@
 import db from "~/lib/Database/supabase";
-import { randomBytes, createHash } from "node:crypto";
+import { randomInt, createHash } from "node:crypto";
 
 // Server-side error logger. Mints a short ref_code, stores sanitized detail in
 // error_logs, and returns the code so the caller can show it to the user. Best
@@ -12,9 +12,8 @@ import { randomBytes, createHash } from "node:crypto";
 const REF_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 export function newRefCode(len = 8): string {
-  const b = randomBytes(len);
   let out = "";
-  for (let i = 0; i < len; i++) out += REF_ALPHABET[b[i] % REF_ALPHABET.length];
+  for (let i = 0; i < len; i++) out += REF_ALPHABET[randomInt(REF_ALPHABET.length)];
   return out;
 }
 

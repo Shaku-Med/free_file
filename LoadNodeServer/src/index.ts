@@ -16,7 +16,6 @@ app.use(express.urlencoded({ extended: true }));
 
 app.use(cors({
     origin: '*',
-    credentials: true,
     methods: ['GET', 'OPTIONS', 'HEAD'],
     allowedHeaders: ['Content-Type', 'Cookie', 'c-user', 'Authorization'],
     exposedHeaders: ['Content-Type', 'Cache-Control'],

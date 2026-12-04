@@ -60,25 +60,28 @@ func SanitizeFilePath(path string) string {
 
 // ValidateInteger parses value (string or int) and ensures it's in [min, max]. Returns 0, false if invalid.
 func ValidateInteger(value interface{}, min, max int) (int, bool) {
-	var n int64
+	var n int
 	switch v := value.(type) {
 	case string:
-		var err error
-		n, err = strconv.ParseInt(v, 10, 64)
+		parsed, err := strconv.Atoi(v)
 		if err != nil {
 			return 0, false
 		}
+		n = parsed
 	case int:
-		n = int64(v)
-	case int64:
 		n = v
+	case int64:
+		if v < int64(min) || v > int64(max) {
+			return 0, false
+		}
+		n = int(v)
 	default:
 		return 0, false
 	}
-	if n < int64(min) || n > int64(max) {
+	if n < min || n > max {
 		return 0, false
 	}
-	return int(n), true
+	return n, true
 }
 
 // ValidatePagination validates page and limit. Returns (0,0), false if invalid.

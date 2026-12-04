@@ -88,12 +88,14 @@ async def identify(file: UploadFile = File(...)) -> JSONResponse:
         try:
             duration, fp = ac.fingerprint(tmp_path)
         except ac.FingerprintError as exc:
-            return _err(str(exc), 422)
+            print(f"[fingerprint] {exc}")
+            return _err("Could not fingerprint that file. The terminal has the details.", 422)
 
         try:
             body = ac.lookup(duration, fp)
         except ac.LookupError_ as exc:
-            return _err(str(exc), 502)
+            print(f"[lookup] {exc}")
+            return _err("The AcoustID lookup failed. The terminal has the details.", 502)
 
         matches = ac.shape_results(body)
         for m in matches:
