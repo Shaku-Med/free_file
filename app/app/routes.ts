@@ -17,6 +17,7 @@ export default [
         route(`analytics`, 'routes/studio/analytics/index.tsx'),
         route(`comments`, 'routes/studio/comments/index.tsx'),
         route(`inspiration`, 'routes/studio/inspiration/index.tsx'),
+        route(`feed-health`, 'routes/studio/feed-health/index.tsx'),
     ]),
     route(`api`, 'routes/Api/layout.tsx', [
         route(`internal/client-error`, 'routes/Api/internal/client-error/index.tsx'),

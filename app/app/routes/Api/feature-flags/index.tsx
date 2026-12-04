@@ -15,7 +15,7 @@
  */
 
 import db from "~/lib/Database/supabase";
-import { isAuthenticated } from "~/lib/Security/Password";
+import { adminUserId as requireAdmin } from "~/lib/Security/admin.server";
 import { invalidateFeatureFlags } from "~/lib/Services/featureFlags.server";
 
 const toJson = (body: unknown, status = 200) =>
@@ -26,20 +26,6 @@ const toJson = (body: unknown, status = 200) =>
 
 const FLAG_KEY = /^[a-z0-9_]{2,64}$/;
 const AUDIENCES = new Set(["everyone", "signed_in", "staff"]);
-
-/** Signed in and listed in ADMIN_USER_IDS. Absent env var denies everyone. */
-async function requireAdmin(request: Request): Promise<string | null> {
-  const raw = process.env.ADMIN_USER_IDS ?? "";
-  const allowed = raw
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (allowed.length === 0) return null;
-
-  const user = await isAuthenticated(request, ["id"]).catch(() => null);
-  if (!user?.id) return null;
-  return allowed.includes(String(user.id)) ? String(user.id) : null;
-}
 
 export const loader = async ({ request }: { request: Request }) => {
   if (!db) return toJson({ error: "Database not initialized" }, 500);

@@ -45,6 +45,9 @@ interface ReelSwiperProps {
     isAdult?: boolean;
     askable?: boolean;
     duration?: number;
+    /** Index in the deck. */
+    position: number;
+    pool?: string;
   }) => void;
 }
 
@@ -188,6 +191,8 @@ export const ReelSwiper = ({
       isAdult: Boolean(f.is_adult),
       askable: reelAskable(f),
       duration: typeof f.duration === "number" && f.duration > 0 ? f.duration : undefined,
+      position: activeIdx,
+      pool: f.pool ?? undefined,
     });
   }, [activeIdx, items, onActiveItemChange]);
 

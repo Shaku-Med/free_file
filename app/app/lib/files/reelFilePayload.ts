@@ -118,6 +118,9 @@ export function mapRpcFileToReelFeedItem(
     dislike_count: dislikeCount,
     comment_count: commentCount,
     engagement_score: file.engagement_score ?? 0,
+    // Which list the reel came from (trending, related, ...), echoed back with
+    // watch signals so the feed health page can compare them.
+    pool: typeof file.feed_pool === "string" ? file.feed_pool : null,
     user_has_liked: userHasLiked,
     user_has_disliked: userHasDisliked,
     owner: file.owner_username

@@ -87,6 +87,15 @@ const SKIP_MS = 2000;
 const WATCHED_MS = 15_000;
 const WATCHED_SHARE = 0.8;
 
+/** Null where the browser has no randomUUID (plain http); events then go unsessioned. */
+function newSessionId(): string | null {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return null;
+  }
+}
+
 interface ReelProps {
   initialItems?: FileType[];
   /** SSR / `/reel/:uniqueId` loader: viewer like & dislike ids (lowercased UUID strings). */
@@ -132,12 +141,23 @@ const Reel = ({ initialItems: routeItems, initialUserActions, profileReelContext
     ownerId?: string;
     /** Seconds, when known. */
     duration?: number;
+    position: number;
+    pool: string;
     enteredAt: number;
   } | null>(null);
   /** Watch signals waiting to be flushed to /api/watch-signals (signed-in only). */
   const pendingSignalsRef = useRef<
-    Array<{ fileId: string; ownerId?: string; categories?: string[]; dwellMs: number }>
+    Array<{
+      fileId: string;
+      ownerId?: string;
+      categories?: string[];
+      dwellMs: number;
+      position: number;
+      pool: string;
+    }>
   >([]);
+  /** Groups this visit's watch events, so the feed health page can measure sessions. */
+  const sessionIdRef = useRef<string | null>(newSessionId());
   /** Skip duplicate `loadFeed(false)` for the same `initialItems` snapshot (loadFeed identity changes often). */
   const initialFeedKeyRef = useRef<string | null>(null);
   /** Invalidate in-flight fetches after navigation / reset so stale responses cannot clobber state. */
@@ -479,7 +499,7 @@ const Reel = ({ initialItems: routeItems, initialUserActions, profileReelContext
         credentials: "include",
         keepalive: true,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ items }),
+        body: JSON.stringify({ sessionId: sessionIdRef.current, items }),
       }).catch(() => {});
     } catch {
       /* never break playback over analytics */
@@ -496,6 +516,8 @@ const Reel = ({ initialItems: routeItems, initialUserActions, profileReelContext
       isAdult?: boolean;
       askable?: boolean;
       duration?: number;
+      position: number;
+      pool?: string;
     }) => {
       setActiveReel((prev) =>
         prev && prev.fileId === info.fileId && prev.ownerId === info.ownerId
@@ -540,6 +562,8 @@ const Reel = ({ initialItems: routeItems, initialUserActions, profileReelContext
             ownerId: prev.ownerId,
             categories: prev.categories,
             dwellMs: Math.max(0, Date.now() - prev.enteredAt),
+            position: prev.position,
+            pool: prev.pool,
           });
           if (pendingSignalsRef.current.length >= 8) flushWatchSignals();
         }
@@ -549,6 +573,9 @@ const Reel = ({ initialItems: routeItems, initialUserActions, profileReelContext
         categories: info.categories,
         ownerId: info.ownerId,
         duration: info.duration,
+        position: info.position,
+        // Only the reel the deck opened on arrives without a list of its own.
+        pool: info.pool ?? "entry",
         enteredAt: Date.now(),
       };
     },
@@ -567,6 +594,8 @@ const Reel = ({ initialItems: routeItems, initialUserActions, profileReelContext
           ownerId: cur.ownerId,
           categories: cur.categories,
           dwellMs: Math.max(0, Date.now() - cur.enteredAt),
+          position: cur.position,
+          pool: cur.pool,
         });
         prevReelRef.current = { ...cur, enteredAt: Date.now() };
       }

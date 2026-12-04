@@ -62,6 +62,11 @@ function parseUuidList(param: string | null, max: number): string[] {
   }
 }
 
+/** Names the list rows came from when their RPC doesn't (only the ranked feed does). */
+function fromPool(rows: Record<string, unknown>[], pool: string): Record<string, unknown>[] {
+  return rows.map((row) => (typeof row.feed_pool === "string" ? row : { ...row, feed_pool: pool }));
+}
+
 function isReelRow(file: Record<string, unknown>): boolean {
   const v = file.is_reel;
   return v === true || v === 1 || v === 'true' || v === 't';
@@ -123,7 +128,10 @@ async function fetchContextRelatedReels(
   }
 
   const accessible = await filterFilesByAccess(request, related || []);
-  return accessible.filter((file) => isReelRow(file as Record<string, unknown>)) as Record<string, unknown>[];
+  return fromPool(
+    accessible.filter((file) => isReelRow(file as Record<string, unknown>)) as Record<string, unknown>[],
+    "related",
+  );
 }
 
 async function fetchProfileOwnerReels(
@@ -166,7 +174,7 @@ async function fetchProfileOwnerReels(
   });
 
   return {
-    rows: filtered,
+    rows: fromPool(filtered, "profile"),
     hasMore,
     nextCursor: cursorPos + sliced.length,
   };
@@ -196,7 +204,7 @@ async function fetchFollowingReels(
     return id && isReelRow(file) && !exclude.has(id);
   });
   return {
-    rows: reels.slice(0, REEL_LIMIT),
+    rows: fromPool(reels.slice(0, REEL_LIMIT), "following"),
     hasMore: rowArr.length >= FOLLOWING_FETCH_LIMIT,
     nextCursor: cursorPos + rowArr.length,
   };

@@ -56,7 +56,7 @@ export function Panel({
   action?: ReactNode;
   children: ReactNode;
   className?: string;
-  /** Pass "p-0" for tables and lists that own their own edges. */
+  /** Replaces the body padding; pass "p-0" for tables and lists that own their own edges. */
   bodyClassName?: string;
 }) {
   return (
@@ -70,7 +70,7 @@ export function Panel({
           {action && <div className="shrink-0">{action}</div>}
         </div>
       )}
-      <div className={cn("p-4 sm:p-5", bodyClassName)}>{children}</div>
+      <div className={bodyClassName ?? "p-4 sm:p-5"}>{children}</div>
     </section>
   );
 }

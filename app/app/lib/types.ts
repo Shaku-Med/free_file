@@ -68,6 +68,8 @@ export interface FileType {
   file_series_episode_id?: string | null;
   duration?: number;
   engagement_score?: number;
+  /** Reel decks: the list a reel came from (trending, related, following, ...). */
+  pool?: string | null;
   comments_enabled?: boolean;
   /** null/undefined = unlimited; 0 = no comments allowed; positive = max visible comments */
   comment_limit?: number | null;
