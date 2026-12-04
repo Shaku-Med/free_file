@@ -1,6 +1,7 @@
 import { useMemo, type ComponentType } from "react";
-import { Link, NavLink, Outlet, useLocation, redirect } from "react-router";
+import { Link, NavLink, Outlet, useLoaderData, useLocation, redirect } from "react-router";
 import {
+  Activity,
   BarChart3,
   Film,
   Layers,
@@ -12,6 +13,7 @@ import {
   SquareArrowOutUpRight,
 } from "lucide-react";
 import { isAuthenticated } from "~/lib/Security/Password";
+import { isAdminId } from "~/lib/Security/admin.server";
 import { useFileContext } from "~/lib/Context/Context";
 import { getProfilePicUrl } from "~/lib/utils/profilePic";
 import { Avatar, AvatarFallback, AvatarImage } from "~/components/ui/avatar";
@@ -28,7 +30,7 @@ export const loader = async ({ request }: { request: Request }) => {
     const url = new URL(request.url);
     return redirect(`/auth/login?redirect=${encodeURIComponent(url.pathname + url.search)}`);
   }
-  return null;
+  return { isAdmin: isAdminId(user.id) };
 };
 
 interface NavItem {
@@ -48,6 +50,11 @@ const STUDIO_NAV: NavItem[] = [
   { to: "/brozystudio/comments", label: "Comments", icon: MessageSquare },
   { to: "/brozystudio/customization", label: "Customization", shortLabel: "Customize", icon: Palette },
   { to: "/brozystudio/inspiration", label: "Inspiration", shortLabel: "Ideas", icon: Sparkles },
+];
+
+/** Shown to admins only; the page itself checks again. */
+const ADMIN_NAV: NavItem[] = [
+  { to: "/brozystudio/feed-health", label: "Feed health", shortLabel: "Feed", icon: Activity },
 ];
 
 /** The rail's quieter bottom group: ways out of the studio. */
@@ -159,15 +166,16 @@ function ViewChannelLink() {
 
 export default function StudioLayout() {
   const location = useLocation();
+  const isAdmin = useLoaderData<typeof loader>()?.isAdmin === true;
 
   const navItems = useMemo(() => {
-    return STUDIO_NAV.map((item) => {
+    return (isAdmin ? [...STUDIO_NAV, ...ADMIN_NAV] : STUDIO_NAV).map((item) => {
       const current = item.exact
         ? location.pathname === item.to
         : location.pathname === item.to || location.pathname.startsWith(item.to + "/");
       return { item, current };
     });
-  }, [location.pathname]);
+  }, [location.pathname, isAdmin]);
 
   return (
     // items-start so the rail's sticky positioning has somewhere to travel;

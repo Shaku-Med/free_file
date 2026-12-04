@@ -71,6 +71,23 @@ export function checkFeedSignalsGetRateLimit(request: Request, userId: string) {
   );
 }
 
+// Reel watch batches: one per eight reels or when the tab hides, so even fast
+// swiping stays well under this.
+const WATCH_SIGNALS_MAX = 60;
+const WATCH_SIGNALS_WINDOW_MS = 60 * 1000;
+const WATCH_SIGNALS_BLOCK_MS = 5 * 60 * 1000;
+
+export function checkWatchSignalsRateLimit(request: Request, userId: string) {
+  const key = userId || `ip:${RateLimiter.getClientIP(request)}`;
+  return rateLimiter.checkLimit(
+    key,
+    'api-watch-signals',
+    WATCH_SIGNALS_MAX,
+    WATCH_SIGNALS_WINDOW_MS,
+    WATCH_SIGNALS_BLOCK_MS,
+  );
+}
+
 // Owner video list/search (powers the series "add video" picker). Each fetch is
 // a DB read, so cap per user/IP to stop a held key or scripted client from
 // flooding it. Generous enough for debounced typing + browsing.
