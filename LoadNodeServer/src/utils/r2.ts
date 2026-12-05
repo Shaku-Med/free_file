@@ -14,25 +14,15 @@ function sha256Hex(data: string): string {
     return crypto.createHash('sha256').update(data, 'utf8').digest('hex');
 }
 
-// AWS SigV4 URI encoding. Operates on UTF-8 bytes; '/' kept when encodeSlash=false.
+// AWS SigV4 URI encoding: every UTF-8 byte but A-Z a-z 0-9 - _ . ~ becomes
+// uppercase %XX; '/' is kept when encodeSlash=false. encodeURIComponent leaves
+// !'()* alone, so those are encoded by hand. Throws on a lone surrogate.
 function uriEncode(input: string, encodeSlash: boolean): string {
-    const bytes = Buffer.from(input, 'utf8');
-    let out = '';
-    for (const b of bytes) {
-        const isUnreserved =
-            (b >= 0x41 && b <= 0x5a) || // A-Z
-            (b >= 0x61 && b <= 0x7a) || // a-z
-            (b >= 0x30 && b <= 0x39) || // 0-9
-            b === 0x2d || b === 0x5f || b === 0x2e || b === 0x7e; // - _ . ~
-        if (isUnreserved) {
-            out += String.fromCharCode(b);
-        } else if (b === 0x2f && !encodeSlash) {
-            out += '/';
-        } else {
-            out += '%' + b.toString(16).toUpperCase().padStart(2, '0');
-        }
-    }
-    return out;
+    const out = encodeURIComponent(input).replace(
+        /[!'()*]/g,
+        (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
+    return encodeSlash ? out : out.replace(/%2F/g, '/');
 }
 
 export interface R2Config {
