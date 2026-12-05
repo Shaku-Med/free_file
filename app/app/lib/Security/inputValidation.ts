@@ -144,20 +144,11 @@ export function validatePagination(
  * Sanitize comment content
  */
 export function sanitizeCommentContent(content: string | null | undefined, maxLength: number = 5000): string {
-  const sanitized = sanitizeString(content, maxLength);
-  
-  // Comments render as text, so this is a second line of defence. It repeats
-  // until nothing changes, because one pass over `<scr<script>ipt>` leaves a tag.
-  let out = sanitized;
-  let previous: string;
-  do {
-    previous = out;
-    out = out
-      .replace(/<\/?[a-z!][^<>]*>/gi, '')
-      .replace(/\bon\w+\s*=/gi, '')
-      .replace(/(?:javascript|vbscript)\s*:/gi, '');
-  } while (out !== previous);
-  return out;
+  // Comments render as text and only http(s) links become anchors, so this is
+  // a second line of defence for any other place the text lands. Without a
+  // real `<` no tag, and so no handler attribute or script URL, can form.
+  // Stripping words instead can be dodged (`<scr<script>ipt>`) and mangles text.
+  return sanitizeString(content, maxLength).replace(/</g, '\uFF1C');
 }
 
 /**

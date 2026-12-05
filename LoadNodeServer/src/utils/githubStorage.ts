@@ -69,5 +69,7 @@ export function githubRawFileUrl(
     branch: string,
     path: string,
 ): string {
-    return `https://github.com/${owner}/${repo}/raw/${branch}/${path}`;
+    // Encoding keeps `?`, `#` and `%` in a stored name inside the file path.
+    const encodedPath = encodeURIComponent(path).replace(/%2F/g, '/');
+    return `https://github.com/${owner}/${repo}/raw/${branch}/${encodedPath}`;
 }

@@ -85,7 +85,7 @@ type Pool struct {
 	cfg          PoolConfig
 	monitor      *sysload.Monitor
 	log          *logger.Logger
-	activeTarget atomic.Int32
+	activeTarget atomic.Int64
 	stopCh       chan struct{}
 	wg           sync.WaitGroup
 }
@@ -99,7 +99,7 @@ func NewPool(w *Worker, cfg PoolConfig) *Pool {
 		log:     w.log,
 		stopCh:  make(chan struct{}),
 	}
-	p.activeTarget.Store(int32(cfg.InitialWorkers))
+	p.activeTarget.Store(int64(cfg.InitialWorkers))
 	return p
 }
 
@@ -138,7 +138,7 @@ func (p *Pool) Stop() {
 	p.log.Infof("pool stopped")
 }
 
-func (p *Pool) active() int32 {
+func (p *Pool) active() int64 {
 	return p.activeTarget.Load()
 }
 
@@ -154,7 +154,7 @@ func (p *Pool) runWorker(idx int) {
 			return
 		default:
 		}
-		if int(p.active()) <= idx {
+		if p.active() <= int64(idx) {
 			select {
 			case <-p.stopCh:
 				return
@@ -195,19 +195,20 @@ func (p *Pool) runController() {
 			continue
 		}
 		snap := p.monitor.Snapshot()
-		current := int(p.active())
+		current := p.active()
+		minW, maxW := int64(p.cfg.MinWorkers), int64(p.cfg.MaxWorkers)
 		next := current
-		if snap.MemPercent >= p.cfg.MemHigh && current > p.cfg.MinWorkers {
+		if snap.MemPercent >= p.cfg.MemHigh && current > minW {
 			next = current - 1
-		} else if snap.CPUPercent >= p.cfg.CPUHigh && current > p.cfg.MinWorkers {
+		} else if snap.CPUPercent >= p.cfg.CPUHigh && current > minW {
 			next = current - 1
 		} else if snap.CPUPercent <= p.cfg.CPULow &&
 			snap.MemPercent < p.cfg.MemHigh-10 &&
-			current < p.cfg.MaxWorkers {
+			current < maxW {
 			next = current + 1
 		}
 		if next != current {
-			p.activeTarget.Store(int32(next))
+			p.activeTarget.Store(next)
 			lastAdjust = time.Now()
 			p.log.Infof("pool resize %d -> %d (cpu=%.1f%% mem=%.1f%%)", current, next, snap.CPUPercent, snap.MemPercent)
 		}

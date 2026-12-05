@@ -108,13 +108,6 @@ function sniffContentType(buf: Buffer): string | null {
     return null;
 }
 
-router.options('/*', (_req: Request, res: Response) => {
-    res.header('Access-Control-Allow-Origin', '*');
-    res.header('Access-Control-Allow-Methods', 'GET, OPTIONS, HEAD');
-    res.header('Access-Control-Allow-Headers', 'Content-Type, Cookie, c-user, Authorization');
-    res.sendStatus(204);
-});
-
 router.get('/*', async (req: Request, res: Response) => {
     try {
         const rawPath = (req.originalUrl ?? req.url ?? '')
@@ -175,7 +168,6 @@ router.get('/*', async (req: Request, res: Response) => {
                     'Cache-Control': 'public, max-age=10800',
                     'CDN-Cache-Control': 'public, max-age=10800',
                     'X-Content-Type-Options': 'nosniff',
-                    'Access-Control-Allow-Origin': '*',
                 });
                 return res.send(buf);
             } catch {

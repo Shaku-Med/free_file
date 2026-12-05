@@ -159,9 +159,12 @@ function normalizeGithubImagePath(raw: string | undefined): string | undefined {
 
 // The path is appended to a GitHub or R2 URL, and the URL parser resolves dot
 // segments (including `%2e%2e` and backslashes), so `comment-images/../private.jpg`
-// would load a file no access check saw.
+// would load a file no access check saw. A lone surrogate can't be encoded
+// into the storage URL at all.
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
 function isSafeStoragePath(p: string): boolean {
-    if (p.length > 1024 || /[\\\u0000-\u001f\u007f]/.test(p)) return false;
+    if (p.length > 1024 || /[\\\u0000-\u001f\u007f]/.test(p) || LONE_SURROGATE.test(p)) return false;
     return !p.split('/').some((seg) => /^(?:\.|%2e){1,2}$/i.test(seg));
 }
 
@@ -587,15 +590,6 @@ async function lookupCommentImageGithubRepo(storagePath: string): Promise<string
         return null;
     }
 }
-
-// Handle OPTIONS preflight requests
-router.options('/*', (req: Request, res: Response) => {
-    res.header('Access-Control-Allow-Origin', '*');
-    res.header('Access-Control-Allow-Methods', 'GET, OPTIONS, HEAD');
-    res.header('Access-Control-Allow-Headers', 'Content-Type, Cookie, c-user, Authorization');
-    res.header('Access-Control-Allow-Credentials', 'true');
-    res.sendStatus(204);
-});
 
 router.get('/*', async (req: Request, res: Response) => {
     try {

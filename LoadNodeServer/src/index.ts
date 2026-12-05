@@ -14,8 +14,25 @@ const PORT = 3001;
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+// The app and both desktop shells load from memories.brozy.org. Plain <img>
+// tags need no CORS; this only decides which pages may fetch() media.
+function allowedOrigins(): (string | RegExp)[] {
+    const out: (string | RegExp)[] = ['https://memories.brozy.org', 'https://uploads.memories.brozy.org'];
+    for (const raw of (process.env.EXTRA_ALLOWED_ORIGINS ?? '').split(',')) {
+        const o = raw.trim();
+        if (!o) continue;
+        try {
+            if (new URL(o).origin === o) out.push(o);
+        } catch {
+            /* not an origin */
+        }
+    }
+    if (process.env.NODE_ENV === 'development') out.push(/^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/);
+    return out;
+}
+
 app.use(cors({
-    origin: '*',
+    origin: allowedOrigins(),
     methods: ['GET', 'OPTIONS', 'HEAD'],
     allowedHeaders: ['Content-Type', 'Cookie', 'c-user', 'Authorization'],
     exposedHeaders: ['Content-Type', 'Cache-Control'],
