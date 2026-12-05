@@ -427,16 +427,31 @@ export default function Actions({
     setCommentsPanelOpen(!commentsPanelOpen);
   }, [isOnThisFilePage, isMobile, commentsPanelOpen, setCommentsPanelOpen]);
 
-  const pillOuter =
-    `inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-border px-3 py-2 text-sm font-medium text-foreground shadow-sm transition hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50 data-[state=open]:bg-accent/70`;
+  // Row buttons sit on the theme's secondary fill. Hover and the on state mix
+  // in some foreground, so they darken in light themes and lighten in dark ones.
+  const pillFill =
+    "bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_8%)]";
+  const pillOn =
+    "bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_14%)] hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_18%)]";
+  const pillFocus =
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
-  const moreTriggerClass =
-    `inline-flex size-9 shrink-0 items-center justify-center rounded-full ${howLikesDislikeComments ? `bg-card/80 border border-border ` : `bg-transparent`} text-foreground shadow-sm transition hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50 data-[state=open]:bg-accent/70`;
+  const pillOuter = cn(
+    "inline-flex shrink-0 items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-[background-color,transform] duration-150 active:scale-[0.97] disabled:opacity-50 disabled:active:scale-100 data-[state=open]:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_14%)]",
+    pillFill,
+    pillFocus,
+  );
+
+  const moreTriggerClass = cn(
+    "inline-flex size-9 shrink-0 items-center justify-center rounded-full transition-[background-color,transform] duration-150 active:scale-[0.94] disabled:opacity-50 data-[state=open]:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_14%)]",
+    howLikesDislikeComments ? pillFill : "bg-transparent text-foreground hover:bg-accent/60",
+    pillFocus,
+  );
 
   const countClass = "tabular-nums text-muted-foreground";
 
   const segmentBtn =
-    "inline-flex flex-1 min-w-0 items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium transition hover:bg-accent/50 focus-visible:outline-none focus-visible:relative focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:opacity-50";
+    "inline-flex flex-1 min-w-0 items-center justify-center gap-2 px-4 py-2 text-sm font-medium transition-colors duration-150 hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_8%)] focus-visible:outline-none focus-visible:relative focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:opacity-50";
 
   const reelDensityCompact = reelDensity === "compact" || reelDensity === "minimal";
   const reelDensityMinimal = reelDensity === "minimal";
@@ -488,7 +503,7 @@ export default function Actions({
   const savePill = (
     <button
       type="button"
-      className={cn(pillOuter, "max-md:hidden", saved && "bg-accent")}
+      className={cn(pillOuter, "max-md:hidden", saved && pillOn)}
       onClick={() => void toggleSave()}
       disabled={saveBusy}
       aria-pressed={saved}
@@ -646,10 +661,10 @@ export default function Actions({
   const likeDislikeSegment = (
     <div
       className={cn(
-        "inline-flex shrink-0 items-stretch overflow-hidden rounded-full border shadow-sm",
+        "inline-flex shrink-0 overflow-hidden rounded-full",
         isReel
-          ? "flex-col divide-y divide-white/15 border-white/18 bg-black/45 backdrop-blur-md shadow-none"
-          : "flex-row divide-x divide-border border-border bg-card/80",
+          ? "flex-col items-stretch divide-y divide-white/15 border border-white/18 bg-black/45 backdrop-blur-md"
+          : "flex-row items-center bg-secondary text-secondary-foreground",
       )}
       role="group"
       aria-label="Like and dislike"
@@ -659,7 +674,8 @@ export default function Actions({
         className={cn(
           segmentBtn,
           isReel && "flex-col gap-1 py-2.5 text-white hover:bg-white/10",
-          !isReel && liked && "bg-primary/15 text-primary hover:bg-primary/20",
+          !isReel && "pr-3",
+          !isReel && liked && pillOn,
           isReel && liked && "bg-primary/35 text-white hover:bg-primary/45",
         )}
         onClick={() => applyLikeDislike("like")}
@@ -672,16 +688,18 @@ export default function Actions({
         ) : (
           <ThumbsUp className={cn("h-[1.125rem] w-[1.125rem] shrink-0", liked && "fill-current")} aria-hidden />
         )}
-        <span className={cn(isReel ? reelLabel : countClass, isReel && "text-[11px] leading-none")}>
+        <span className={cn(isReel ? reelLabel : "tabular-nums", isReel && "text-[11px] leading-none")}>
           {formatNumber(likeCount)}
         </span>
       </button>
+      {isReel ? null : <span aria-hidden className="h-5 w-px shrink-0 bg-foreground/15" />}
       <button
         type="button"
         className={cn(
           segmentBtn,
           isReel && "flex-col gap-1 py-2.5 text-white hover:bg-white/10",
-          !isReel && disliked && "bg-destructive/10 text-destructive hover:bg-destructive/15",
+          !isReel && "pl-3",
+          !isReel && disliked && pillOn,
           isReel && disliked && "bg-rose-500/30 text-white hover:bg-rose-500/40",
         )}
         onClick={() => applyLikeDislike("dislike")}
@@ -694,7 +712,7 @@ export default function Actions({
         ) : (
           <ThumbsDown className={cn("h-[1.125rem] w-[1.125rem] shrink-0", disliked && "fill-current")} aria-hidden />
         )}
-        <span className={cn(isReel ? reelLabel : countClass, isReel && "text-[11px] leading-none")}>
+        <span className={cn(isReel ? reelLabel : "tabular-nums", isReel && "text-[11px] leading-none")}>
           {formatNumber(dislikeCount)}
         </span>
       </button>
@@ -708,7 +726,7 @@ export default function Actions({
       {howLikesDislikeComments && (
       <button type="button" className={pillOuter} onClick={openComments} aria-label="View comments">
         <MessageCircle className="h-[1.125rem] w-[1.125rem] shrink-0" aria-hidden />
-        <span className={countClass}>{formatNumber(commentCount)}</span>
+        <span className="tabular-nums">{formatNumber(commentCount)}</span>
       </button>
       )}
 
@@ -717,7 +735,7 @@ export default function Actions({
           // Marks it as an Ask launcher, so closing the panel returns focus here.
           data-ask-launcher=""
           type="button"
-          className={cn(pillOuter, askOpen && "bg-accent/70")}
+          className={cn(pillOuter, askOpen && pillOn)}
           onClick={onAskToggle}
           aria-expanded={askOpen}
           aria-controls="ask-dock"
