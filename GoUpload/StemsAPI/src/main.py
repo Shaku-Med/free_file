@@ -1,11 +1,13 @@
 """
-StemsAPI - Demucs stem separation sidecar for the player's audio visualizer.
+StemsAPI - Demucs stem separation for the player's audio visualizer, and a
+CLAP listener that describes a track's genre, mood, instruments and tempo.
 
 Same trust model as MusicDetector: lives on the private docker network, never
 published. Every request must carry X-Internal-Secret; GoUpload is the only
 caller, and it posts FLAC as the raw request body. It answers with band
-energy curves of the separated stems, not audio, so nothing it returns can be
-turned back into the upload.
+energy curves or a short description, never audio, so nothing it returns can
+be turned back into the upload. Both share one worker, so only one model is
+ever busy at a time.
 """
 
 import asyncio
@@ -37,6 +39,10 @@ PORT = _int_env("STEMS_API_PORT", 3010, 1, 65535)
 SECRET = os.environ.get("STEMS_API_SECRET", "")
 MODEL_PATH = os.environ.get("STEMS_MODEL", "")
 MODEL_SHA256 = os.environ.get("STEMS_MODEL_SHA256", "")
+CLAP_DIR = os.environ.get("CLAP_MODEL_DIR", "")
+CLAP_SHA256 = os.environ.get("CLAP_MODEL_SHA256", "")
+AST_DIR = os.environ.get("AST_MODEL_DIR", "")
+AST_SHA256 = os.environ.get("AST_MODEL_SHA256", "")
 THREADS = _int_env("STEMS_THREADS", 2, 1, 16)
 MAX_SECONDS = _int_env("STEMS_MAX_SECONDS", 1200, 30, 1800)
 MAX_QUEUE = _int_env("STEMS_MAX_QUEUE", 2, 0, 16)
@@ -53,7 +59,10 @@ if len(SECRET) < 32:
     raise SystemExit("STEMS_API_SECRET must be set (32+ characters) - refusing to start without auth")
 if not MODEL_PATH or len(MODEL_SHA256) != 64:
     raise SystemExit("STEMS_MODEL and STEMS_MODEL_SHA256 must be set")
+if not CLAP_DIR or len(CLAP_SHA256) != 64 or not AST_DIR or len(AST_SHA256) != 64:
+    raise SystemExit("CLAP_MODEL_DIR, CLAP_MODEL_SHA256, AST_MODEL_DIR and AST_MODEL_SHA256 must be set")
 
+import describe  # noqa: E402
 import separator  # noqa: E402
 
 ACCEPT_LIMIT = 1 + MAX_QUEUE
@@ -61,16 +70,18 @@ _executor = ThreadPoolExecutor(max_workers=1)
 _admit_lock = asyncio.Lock()
 _inflight = 0
 _model = None
+_describer = None
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    global _model
+    global _model, _describer
     _sweep_stale_tmp()
     started = time.monotonic()
     _model = separator.load_model(MODEL_PATH, MODEL_SHA256)
+    _describer = describe.Describer(CLAP_DIR, CLAP_SHA256, AST_DIR, AST_SHA256, THREADS)
     log.info(
-        "ready: htdemucs loaded in %.1fs threads=%d max=%ds queue=%d port=%d",
+        "ready: htdemucs, ast and clap loaded in %.1fs threads=%d max=%ds queue=%d port=%d",
         time.monotonic() - started, THREADS, MAX_SECONDS, MAX_QUEUE, PORT,
     )
     yield
@@ -79,9 +90,9 @@ async def lifespan(_: FastAPI):
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 
-def _check_secret(provided: str | None) -> None:
+def _check_secret(provided: str | None, route: str) -> None:
     if not provided or not hmac.compare_digest(provided.encode(), SECRET.encode()):
-        log.warning("rejected /separate: missing or wrong X-Internal-Secret")
+        log.warning("rejected %s: missing or wrong X-Internal-Secret", route)
         raise HTTPException(status_code=401, detail="unauthorized")
 
 
@@ -130,16 +141,26 @@ async def _spool_to_tmp(request: Request) -> str:
     return path
 
 
-def _run(path: str) -> dict:
+def _run_separate(path: str) -> dict:
     wav = separator.decode(path, MAX_SECONDS, timeout=600, input_format="flac")
     if wav.shape[1] < separator.FRAME:
         raise ValueError("audio too short")
     return separator.to_json(separator.separate_bands(_model, wav, THREADS))
 
 
-@app.post("/separate")
-async def separate(request: Request, x_internal_secret: str | None = Header(default=None)):
-    _check_secret(x_internal_secret)
+def _run_describe(path: str) -> dict:
+    def mono(rate: int):
+        return separator.decode(
+            path, describe.MAX_SECONDS, timeout=300, input_format="flac", channels=1, rate=rate,
+        )[0]
+
+    return _describer.describe(mono(describe.SAMPLE_RATE), mono(describe.audioset.SAMPLE_RATE))
+
+
+async def _serve(request: Request, secret: str | None, route: str, work) -> tuple[dict, float]:
+    """Secret, then a place in line, then the body: nothing is read from a
+    caller that fails either check."""
+    _check_secret(secret, route)
     if request.headers.get("content-type", "").split(";")[0].strip() != "audio/flac":
         raise HTTPException(status_code=415, detail="send audio/flac")
 
@@ -154,23 +175,34 @@ async def separate(request: Request, x_internal_secret: str | None = Header(defa
     try:
         path = await _spool_to_tmp(request)
         loop = asyncio.get_running_loop()
-        result = await loop.run_in_executor(_executor, _run, path)
+        result = await loop.run_in_executor(_executor, work, path)
     except HTTPException:
         raise
     except Exception as exc:
-        log.warning("separate failed after %.1fs: %s", time.monotonic() - started, type(exc).__name__)
-        raise HTTPException(status_code=422, detail="could not separate audio")
+        log.warning("%s failed after %.1fs: %s", route, time.monotonic() - started, type(exc).__name__)
+        raise HTTPException(status_code=422, detail="could not read audio")
     finally:
         if path:
             _unlink(path)
         async with _admit_lock:
             _inflight -= 1
+    return result, time.monotonic() - started
 
-    took = time.monotonic() - started
+
+@app.post("/separate")
+async def separate(request: Request, x_internal_secret: str | None = Header(default=None)):
+    result, took = await _serve(request, x_internal_secret, "/separate", _run_separate)
     log.info(
         "separated %.0fs of audio in %.0fs (%.2fx) frames=%d",
         result["duration"], took, result["duration"] / took if took else 0, result["frames"],
     )
+    return result
+
+
+@app.post("/describe")
+async def describe_track(request: Request, x_internal_secret: str | None = Header(default=None)):
+    result, took = await _serve(request, x_internal_secret, "/describe", _run_describe)
+    log.info("described %.0fs of audio in %.1fs: %s", result["seconds"], took, result.get("tags", "not music"))
     return result
 
 

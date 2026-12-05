@@ -1,0 +1,7 @@
+# CLAP for /describe. Installed with its own dependencies after torch and
+# requirements-ml.txt, so pip keeps the CPU torch and the numpy pinned there.
+# Versions are the ones tested.
+transformers==5.26.0
+tokenizers==0.23.3
+huggingface_hub==2.5.0
+safetensors==0.8.0

@@ -1,7 +1,7 @@
 import { redirect, useLoaderData, Link } from "react-router";
 import type { MetaFunction } from "react-router";
 import { useEffect } from "react";
-import { History, ThumbsUp, Bookmark, Play, LibraryBig } from "lucide-react";
+import { History, ThumbsUp, Bookmark, Play, LibraryBig, Music } from "lucide-react";
 import db from "~/lib/Database/supabase";
 import { isAuthenticated } from "~/lib/Security/Password";
 import { filterFilesByAccess } from "~/routes/Api/fun/accessControl";
@@ -12,6 +12,7 @@ import { rememberSaves } from "~/lib/save/useSave";
 import VideoCard from "~/routes/Home/components/VideoCard";
 import EmptyState from "~/components/EmptyState";
 import { FEED_HIDE_ACTIONS, MEDIA_GRID } from "~/lib/feed/feedVideoCardLayout";
+import { displayTag, SOUND_LABEL_RE, spokenLabel } from "~/lib/music/sound";
 
 export const meta: MetaFunction = () =>
   buildPageMeta({
@@ -21,6 +22,19 @@ export const meta: MetaFunction = () =>
   });
 
 const SECTION_LIMIT = 12;
+const TASTE_FAMILIES = 2;
+const TASTE_GENRES = 6;
+
+type MusicTaste = { families: string[]; genres: string[] };
+
+/** Names only, strongest first: the weights stay on the server. */
+function tasteLabels(res: { data: unknown; error: unknown }, limit: number): string[] {
+  if (res.error || !Array.isArray(res.data)) return [];
+  return (res.data as { value?: unknown }[])
+    .map((r) => r.value)
+    .filter((v): v is string => typeof v === "string" && SOUND_LABEL_RE.test(v))
+    .slice(0, limit);
+}
 
 /** Same public column set the saves list uses — nothing internal leaves the server. */
 const FILE_COLUMNS =
@@ -34,6 +48,7 @@ type LoaderData = {
   history: FileType[];
   liked: FileType[];
   saved: FileType[];
+  musicTaste: MusicTaste;
   userActions: { likedFileIds: string[]; dislikedFileIds: string[] };
 };
 
@@ -42,7 +57,7 @@ export const loader = async ({ request }: { request: Request }) => {
   if (!user?.id) return redirect("/auth/login?redirect=/library");
   if (!db) throw new Response("Service unavailable", { status: 503 });
 
-  const [progressRes, historyRes, likedRes, savedRes] = await Promise.all([
+  const [progressRes, historyRes, likedRes, savedRes, familyRes, genreRes] = await Promise.all([
     db
       .from("user_watch_progress")
       .select(`file_id, current_time_s, duration_s, files:file_id (${FILE_COLUMNS})`)
@@ -67,6 +82,8 @@ export const loader = async ({ request }: { request: Request }) => {
       .eq("user_id", user.id)
       .order("created_at", { ascending: false })
       .limit(SECTION_LIMIT),
+    db.rpc("get_user_taste", { p_user_id: user.id, p_dimension: "genre_family", p_limit: TASTE_FAMILIES }),
+    db.rpc("get_user_taste", { p_user_id: user.id, p_dimension: "genre", p_limit: TASTE_GENRES }),
   ]);
 
   // Continue watching: rows that are genuinely mid-watch. A file made private
@@ -126,6 +143,10 @@ export const loader = async ({ request }: { request: Request }) => {
     history: historyMapped.files,
     liked: likedMapped.files,
     saved,
+    musicTaste: {
+      families: tasteLabels(familyRes, TASTE_FAMILIES),
+      genres: tasteLabels(genreRes, TASTE_GENRES),
+    },
     userActions: { likedFileIds, dislikedFileIds },
     currentUserId: user.id as string,
   };
@@ -158,6 +179,33 @@ function SectionHeader({
   );
 }
 
+/** What the music someone likes and listens to has in common, from user_taste. */
+function MusicTasteSection({ taste }: { taste: MusicTaste }) {
+  const [first, second] = taste.families.map(spokenLabel);
+  const chips = taste.genres.length > 0 ? taste.genres : taste.families;
+  return (
+    <section>
+      <SectionHeader icon={Music} title="Your music taste" />
+      <p className="text-sm text-muted-foreground">
+        Mostly {first}
+        {second ? ` and ${second}` : ""}, from the music you like and listen to.
+      </p>
+      <ul className="mt-3 flex flex-wrap gap-1.5">
+        {chips.map((label) => (
+          <li key={label}>
+            <Link
+              to={`/search/${encodeURIComponent(label)}`}
+              className="inline-flex items-center rounded-full bg-secondary px-3 py-1 text-xs font-medium text-secondary-foreground transition-colors duration-150 hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_8%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {displayTag(label)}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export default function Library() {
   const {
     username,
@@ -165,6 +213,7 @@ export default function Library() {
     history,
     liked,
     saved,
+    musicTaste,
     userActions,
     currentUserId,
   } = useLoaderData<LoaderData & { currentUserId: string }>();
@@ -210,6 +259,8 @@ export default function Library() {
     <div className="w-full max-w-full overflow-x-hidden">
       <div className="space-y-8 px-3 py-5 sm:px-5">
         <h1 className="text-lg font-semibold text-foreground">Library</h1>
+
+        {musicTaste.families.length > 0 && <MusicTasteSection taste={musicTaste} />}
 
         {nonEmpty.length === 0 ? (
           <EmptyState

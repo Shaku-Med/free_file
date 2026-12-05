@@ -36,6 +36,12 @@ import (
 //
 //	docker exec -d goupload /app/goupload -backfill-stems
 //	docker exec goupload /app/goupload -backfill-stems -dry-run
+//
+// With -describe-only it queues jobs that only describe the music (genre,
+// mood, tempo) for the app, for every music upload published before the
+// describer existed, separated or not. It keeps its own state and log files.
+//
+//	docker exec -d goupload /app/goupload -backfill-stems -describe-only
 
 const (
 	// Matches the worker: stems/<user>/<upload>/stems.flac, at most 20 minutes.
@@ -106,6 +112,7 @@ type stemsBackfill struct {
 	maxQueued    int
 	limit        int
 	dryRun       bool
+	describeOnly bool
 	poll         time.Duration
 	state        *backfillState
 	log          *log.Logger
@@ -120,8 +127,22 @@ func runStemsBackfill(args []string) error {
 	statePath := fs.String("state", "upload/stems-backfill.jsonl", "progress file, so a rerun skips finished uploads")
 	logPath := fs.String("log", "upload/stems-backfill.log", "also append progress here")
 	retryFailed := fs.Bool("retry-failed", false, "try uploads that failed on an earlier run again")
+	describeOnly := fs.Bool("describe-only", false, "only describe the music for the app, no separation")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *describeOnly {
+		set := map[string]bool{}
+		fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+		if !set["before"] {
+			*before = time.Now().UTC().Format(time.RFC3339)
+		}
+		if !set["state"] {
+			*statePath = "upload/describe-backfill.jsonl"
+		}
+		if !set["log"] {
+			*logPath = "upload/describe-backfill.log"
+		}
 	}
 	cutoff, err := time.Parse(time.RFC3339, *before)
 	if err != nil {
@@ -196,7 +217,7 @@ func runStemsBackfill(args []string) error {
 		sbURL: sbURL, sbKey: sbKey, store: store, queue: q,
 		http:     &http.Client{Timeout: 60 * time.Second},
 		stemsDir: backfillStemsDir, stemsHealth: healthURL, workDir: filepath.Dir(*statePath),
-		before: cutoff, maxQueued: *maxQueued, limit: *limit, dryRun: *dryRun,
+		before: cutoff, maxQueued: *maxQueued, limit: *limit, dryRun: *dryRun, describeOnly: *describeOnly,
 		poll: 30 * time.Second, state: state, log: logger,
 	}
 	return b.run(ctx)
@@ -444,11 +465,12 @@ func (b *stemsBackfill) queueOne(ctx context.Context, c backfillCandidate, prefi
 	qctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	err = b.queue.PushStemsJob(qctx, &queue.StemsJob{
-		UploadID:  c.UniqueID,
-		UserID:    c.OwnerID,
-		Prefix:    prefix,
-		Duration:  c.Duration,
-		CreatedAt: time.Now().UTC(),
+		UploadID:     c.UniqueID,
+		UserID:       c.OwnerID,
+		Prefix:       prefix,
+		Duration:     c.Duration,
+		CreatedAt:    time.Now().UTC(),
+		DescribeOnly: b.describeOnly,
 	})
 	if err != nil {
 		os.RemoveAll(dir)

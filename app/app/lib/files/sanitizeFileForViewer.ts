@@ -1,4 +1,5 @@
 import { normalizeCaptionEntries } from "~/lib/captions/vtt";
+import { soundForClient } from "~/lib/music/sound";
 
 const CAPTION_LANGUAGE_RE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8}){0,3}$/;
 const MAX_PLAYER_CAPTIONS = 32;
@@ -92,6 +93,7 @@ export function stripServerOnlyFileFields<T extends Record<string, unknown>>(fil
  *   - video width / height / aspect_ratio → size the player frame before any
  *     bytes load, which is what stops the layout jumping
  *   - audio.has_audio → whether to enable the volume control on a silent clip
+ *   - sound.tags / sound.description → the watch page's "How it sounds" block
  */
 export function sanitizeMetadataForClient(
   metadata: unknown,
@@ -125,6 +127,10 @@ export function sanitizeMetadataForClient(
   if (typeof m.warning === "string" && m.warning.trim()) {
     out.warning = m.warning;
   }
+
+  // The style line and sentence only; the scores behind them stay server side.
+  const sound = soundForClient(m.sound);
+  if (sound) out.sound = sound;
 
   // Intro / credits offsets drive the skip buttons and the owner's edit form.
   const mk = m.markers;

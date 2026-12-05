@@ -99,24 +99,27 @@ def load_model(path: str, expected_sha256: str):
     return model
 
 
-def decode(path: str, max_seconds: float, timeout: float, input_format: str | None = None) -> np.ndarray:
-    """Stereo float32 [2, n] at 44.1 kHz, at most max_seconds long. Naming the
-    input_format stops ffmpeg probing for one, so a file posing as a playlist
-    can't make it open other files or URLs."""
+def decode(
+    path: str, max_seconds: float, timeout: float, input_format: str | None = None,
+    channels: int = 2, rate: int = SAMPLE_RATE,
+) -> np.ndarray:
+    """Float32 [channels, n] at `rate`, stereo 44.1 kHz by default, at most
+    max_seconds long. Naming the input_format stops ffmpeg probing for one, so
+    a file posing as a playlist can't make it open other files or URLs."""
     forced = ["-f", input_format] if input_format else []
     cmd = [
         "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
         *forced, "-i", path, "-vn", "-map", "0:a:0",
         "-t", f"{max_seconds:.0f}",
-        "-ac", "2", "-ar", str(SAMPLE_RATE),
+        "-ac", str(channels), "-ar", str(rate),
         "-f", "f32le", "-acodec", "pcm_f32le", "pipe:1",
     ]
     proc = subprocess.run(cmd, capture_output=True, timeout=timeout, check=False)
     raw = proc.stdout
     if proc.returncode != 0 and not raw:
         raise ValueError("could not decode audio")
-    usable = len(raw) - len(raw) % 8
-    pcm = np.frombuffer(raw[:usable], dtype="<f4").reshape(-1, 2).T
+    usable = len(raw) - len(raw) % (4 * channels)
+    pcm = np.frombuffer(raw[:usable], dtype="<f4").reshape(-1, channels).T
     return np.ascontiguousarray(np.nan_to_num(pcm, nan=0.0, posinf=0.0, neginf=0.0))
 
 

@@ -1,9 +1,13 @@
 import db from '~/lib/Database/supabase';
 import { verifyWebhookSecret } from '~/lib/Security/webhookAuth.server';
+import { songGenresPatch } from '~/lib/music/sound.server';
+import { songGenresFor } from '~/lib/music/songGenres.server';
 
 /**
  * Server-to-server webhook from the AcoustID sidecar (private VPS → app).
  * Upserts the shared song catalog and links files.acoustid_recording_id.
+ * The song's MusicBrainz genres are looked up once and kept on the catalog row,
+ * and the ones StemsAPI's listener agrees with go into the file's sound.
  *
  * Queue / in-flight / result staging is Redis on the GoUpload box — there is
  * no SQL pending table. The files row already exists from the "queued"
@@ -114,6 +118,24 @@ async function upsertRecording(match: MatchBody): Promise<string | null> {
   return (inserted as { id?: string } | null)?.id ?? null;
 }
 
+/** Clears a previous wrong or stub link, and the genres it brought. */
+async function unlinkSong(uploadId: string): Promise<void> {
+  if (!db) return;
+  const { data: row } = await db
+    .from('files')
+    .select('id, metadata, categories, acoustid_recording_id')
+    .eq('unique_id', uploadId)
+    .maybeSingle();
+  if (!row || !(row as { acoustid_recording_id?: unknown }).acoustid_recording_id) return;
+  const { error } = await db
+    .from('files')
+    .update({ acoustid_recording_id: null, ...songGenresPatch(row, []) })
+    .eq('id', (row as { id: string }).id);
+  if (error) {
+    console.warn('[acoustid-result] clear link failed:', error.message ?? error);
+  }
+}
+
 export async function action({ request }: { request: Request }) {
   if (request.method !== 'POST') {
     return new Response(JSON.stringify({ error: 'method_not_allowed' }), {
@@ -163,15 +185,7 @@ export async function action({ request }: { request: Request }) {
 
   if (body?.matched !== true || !body.match || typeof body.match !== 'object') {
     console.log('[acoustid-result] no match upload=', uploadId, body?.error || '');
-    // Clear a previous wrong/stub link when a re-identify finds nothing usable.
-    const { error: clearErr } = await db
-      .from('files')
-      .update({ acoustid_recording_id: null })
-      .eq('unique_id', uploadId)
-      .not('acoustid_recording_id', 'is', null);
-    if (clearErr) {
-      console.warn('[acoustid-result] clear link failed:', clearErr.message ?? clearErr);
-    }
+    await unlinkSong(uploadId);
     return new Response(JSON.stringify({ ok: true, matched: false }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
@@ -180,14 +194,7 @@ export async function action({ request }: { request: Request }) {
 
   if (!isUsableMatch(body.match)) {
     console.log('[acoustid-result] ignore stub match upload=', uploadId);
-    const { error: clearErr } = await db
-      .from('files')
-      .update({ acoustid_recording_id: null })
-      .eq('unique_id', uploadId)
-      .not('acoustid_recording_id', 'is', null);
-    if (clearErr) {
-      console.warn('[acoustid-result] clear stub link failed:', clearErr.message ?? clearErr);
-    }
+    await unlinkSong(uploadId);
     return new Response(JSON.stringify({ ok: true, matched: false }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
@@ -220,11 +227,14 @@ export async function action({ request }: { request: Request }) {
     is_music: true,
   };
 
+  const genres = await songGenresFor(recordingId);
+
   const { data: fileRow } = await db
     .from('files')
-    .select('id, thumbnails, default_thumbnail')
+    .select('id, thumbnails, default_thumbnail, metadata, categories')
     .eq('unique_id', uploadId)
     .maybeSingle();
+  Object.assign(filePatch, songGenresPatch(fileRow, genres));
 
   if (fileRow && hostedCover) {
     const existingThumbs = Array.isArray((fileRow as { thumbnails?: unknown }).thumbnails)

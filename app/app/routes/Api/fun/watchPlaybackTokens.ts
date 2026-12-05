@@ -325,12 +325,15 @@ export async function consumeWatchPlaybackToken(
 
 
 
-/** Clamp unrealistic jumps in cumulative `watch_duration_s` across heartbeats. */
+/**
+ * Clamp unrealistic jumps in cumulative `watch_duration_s` across heartbeats.
+ * `accepted` is the new cumulative total, `gained` how much this heartbeat added.
+ */
 export async function sanitizeAcceptedWatchSeconds(
   userId: string,
   fileId: string,
   claimedSeconds: number,
-): Promise<number> {
+): Promise<{ accepted: number; gained: number }> {
   const key = progressKey(userId, fileId);
   const now = Date.now();
   let prev: ProgressEntry = { watch: 0, atMs: now };
@@ -349,11 +352,11 @@ export async function sanitizeAcceptedWatchSeconds(
   /** Not moving forward — keep prior accepted cumulative (matches RPC `GREATEST` ceiling). */
   if (c <= prev.watch) {
     await setValue(key, JSON.stringify({ watch: prev.watch, atMs: now }), PROGRESS_TTL_MS);
-    return prev.watch;
+    return { accepted: prev.watch, gained: 0 };
   }
   const elapsedSec = Math.max(1, (now - prev.atMs) / 1000);
   const maxIncrease = Math.min(900, Math.floor(elapsedSec * 28) + 45);
   const admitted = Math.min(c, prev.watch + maxIncrease);
   await setValue(key, JSON.stringify({ watch: admitted, atMs: now }), PROGRESS_TTL_MS);
-  return admitted;
+  return { accepted: admitted, gained: admitted - prev.watch };
 }

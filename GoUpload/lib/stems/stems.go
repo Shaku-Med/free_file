@@ -1,7 +1,8 @@
 // Package stems talks to the StemsAPI sidecar, which separates a track into
 // drums, bass, other and vocals with Demucs and measures each instrument band
 // of the result. Same trust model as lib/musicdetect: private network, shared
-// secret, never the internet. Disabled when STEMS_API_URL is unset.
+// secret, never the internet. Disabled when STEMS_API_URL is unset. The same
+// sidecar also describes a track's style (describe.go).
 package stems
 
 import (
@@ -12,7 +13,10 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
+	"path"
+	"strings"
 	"time"
 
 	"goupload/lib/ffmpeg"
@@ -30,19 +34,33 @@ var ErrUnreachable = errors.New("stems api unreachable")
 const maxResponseBytes = 16 << 20
 
 type Client struct {
-	apiURL string
-	secret string
-	http   *http.Client
+	apiURL      string
+	describeURL string
+	secret      string
+	http        *http.Client
 }
 
 func NewClient(apiURL, secret string) *Client {
 	return &Client{
-		apiURL: apiURL,
-		secret: secret,
+		apiURL:      apiURL,
+		describeURL: siblingURL(apiURL, "describe"),
+		secret:      secret,
 		// Separation runs at about real time on two cores; the caller's context
 		// sets the real deadline per track.
 		http: &http.Client{Timeout: 90 * time.Minute},
 	}
+}
+
+// siblingURL swaps the last path element of STEMS_API_URL (the /separate
+// endpoint) for name, or gives "" when that isn't an http URL.
+func siblingURL(apiURL, name string) string {
+	u, err := url.Parse(strings.TrimSpace(apiURL))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return ""
+	}
+	u.Path = path.Join("/", path.Dir(u.Path), name)
+	u.RawPath, u.RawQuery, u.Fragment = "", "", ""
+	return u.String()
 }
 
 func (c *Client) Enabled() bool {
@@ -56,6 +74,19 @@ func (c *Client) Separate(ctx context.Context, path string) (*ffmpeg.SeparatedBa
 	if !c.Enabled() {
 		return nil, errors.New("stems api disabled")
 	}
+	raw, err := c.post(ctx, c.apiURL, path, maxResponseBytes)
+	if err != nil {
+		return nil, err
+	}
+	var out ffmpeg.SeparatedBands
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("stems api answer: %w", err)
+	}
+	return &out, nil
+}
+
+// post sends the file at path as the raw body and returns the answer.
+func (c *Client) post(ctx context.Context, endpoint, path string, limit int64) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -66,7 +97,7 @@ func (c *Client) Separate(ctx context.Context, path string) (*ffmpeg.SeparatedBa
 		return nil, err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.apiURL, f)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, f)
 	if err != nil {
 		return nil, err
 	}
@@ -91,16 +122,12 @@ func (c *Client) Separate(ctx context.Context, path string) (*ffmpeg.SeparatedBa
 		snippet, _ := io.ReadAll(io.LimitReader(res.Body, 300))
 		return nil, fmt.Errorf("stems api HTTP %d: %s", res.StatusCode, string(snippet))
 	}
-	raw, err := io.ReadAll(io.LimitReader(res.Body, maxResponseBytes+1))
+	raw, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(raw) > maxResponseBytes {
+	if int64(len(raw)) > limit {
 		return nil, errors.New("stems api answer too large")
 	}
-	var out ffmpeg.SeparatedBands
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("stems api answer: %w", err)
-	}
-	return &out, nil
+	return raw, nil
 }
