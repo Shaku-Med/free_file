@@ -14,5 +14,6 @@ create table public.acoustid_recordings (
   duration numeric null,
   cover_art_url text null,
   musicbrainz_url text null,
+  genres text[] null,
   constraint acoustid_recordings_pkey primary key (id)
 );

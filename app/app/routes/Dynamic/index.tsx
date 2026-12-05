@@ -36,6 +36,8 @@ import AskPanel from "./components/AskPanel";
 import { FormattedText } from "~/components/FormattedText";
 import OriginalSoundCard from "./components/OriginalSoundCard";
 import AcoustidRecordingCard from "./components/AcoustidRecordingCard";
+import SoundProfileCard from "./components/SoundProfileCard";
+import { readClientSound } from "~/lib/music/sound";
 import WatchLink from "~/components/WatchLink";
 import { fileHoverTint } from "~/components/components/hlsplayer/visualizerPalette";
 import OwnerProfile from "~/components/OwnerProfile/OwnerProfile";
@@ -1772,6 +1774,8 @@ const DynamicPage = ({ is_modal }: DynamicPageProps) => {
    * The description's contents, collapsed or in full. A phone opens the full
    * version as the app's sheet; elsewhere the card unfolds where it is.
    */
+  const sound = readClientSound((file_data?.metadata as Record<string, unknown> | null | undefined)?.sound);
+
   const descriptionBody = (expanded: boolean, inSheet: boolean) => (
     <>
           {/* Collapsed: compact stats (10k views, 2 days ago). Expanded: exact values (10,000 views, 2025-05-07 at 4:32 PM). */}
@@ -1791,6 +1795,7 @@ const DynamicPage = ({ is_modal }: DynamicPageProps) => {
               !description &&
               (tagsList.length > 0 ||
                 !!resolvedPageDetails?.acoustidRecording ||
+                !!sound ||
                 !!resolvedPageDetails?.originalSound ||
                 (resolvedPageDetails?.soundRemixes?.length ?? 0) > 0) && (
                 <button
@@ -1827,6 +1832,7 @@ const DynamicPage = ({ is_modal }: DynamicPageProps) => {
                 (isOverflowing ||
                   tagsList.length > 0 ||
                   !!resolvedPageDetails?.acoustidRecording ||
+                  !!sound ||
                   !!resolvedPageDetails?.originalSound ||
                   (resolvedPageDetails?.soundRemixes?.length ?? 0) > 0) && (
                   <button
@@ -1876,6 +1882,8 @@ const DynamicPage = ({ is_modal }: DynamicPageProps) => {
               }}
             />
           )}
+
+          {expanded && sound && <SoundProfileCard sound={sound} />}
 
           {/* Audio matched an existing upload  YouTube-style "Music" attribution. */}
           {expanded &&

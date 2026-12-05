@@ -12,6 +12,7 @@ import (
 	"goupload/lib/ffmpeg"
 	"goupload/lib/queue"
 	"goupload/lib/stems"
+	"goupload/lib/webhook"
 )
 
 // Stem separation: once a video with music is published, the StemsAPI sidecar
@@ -19,6 +20,10 @@ import (
 // the visualizer's audio_stems.json is rewritten from those stems. Until then
 // the instant full mix analysis written during the upload stands in, so
 // nothing about this can hold up or fail an upload.
+//
+// Before separating, the same sidecar listens to the track and describes it
+// (genre, mood, instruments, voice, tempo), and the app stores that for the
+// watch page and the listener's taste. It takes seconds, so it goes first.
 
 const (
 	stemsMaxQueued   = 20
@@ -153,6 +158,14 @@ func (w *Worker) stemsJob(ctx context.Context, job *queue.StemsJob) stemsOutcome
 		return stemsDone
 	}
 
+	described, free := w.describeTrack(ctx, job, dir)
+	if job.DescribeOnly || described == stemsStopped {
+		if free {
+			w.queue.UndoStemsAttempt(context.Background(), job.UploadID)
+		}
+		return described
+	}
+
 	audioSeconds := min(job.Duration, stemsMaxSeconds)
 	runCtx, cancel := context.WithTimeout(ctx, time.Duration(audioSeconds*6)*time.Second+15*time.Minute)
 	started := time.Now()
@@ -201,4 +214,44 @@ func (w *Worker) stemsJob(ctx context.Context, job *queue.StemsJob) stemsOutcome
 // sweepStemsLeftovers removes stems folders no queued job owns any more.
 func (w *Worker) sweepStemsLeftovers(maxAge time.Duration) int {
 	return sweepJobDirs(w.cfg.StemsDir, w.queue.StemsUploadIDs, maxAge)
+}
+
+// describeTrack asks the sidecar what the track sounds like and hands the
+// answer to the app. free means the attempt should not count against the job:
+// the sidecar was busy or down, which is no fault of the track. A full job
+// carries on to separation whatever happens here; only the tags are lost.
+func (w *Worker) describeTrack(ctx context.Context, job *queue.StemsJob, dir string) (stemsOutcome, bool) {
+	runCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	started := time.Now()
+	desc, err := w.cfg.Stems.Describe(runCtx, filepath.Join(dir, stemsAudioName))
+	cancel()
+	if ctx.Err() != nil {
+		return stemsStopped, true
+	}
+	if errors.Is(err, stems.ErrBusy) || errors.Is(err, stems.ErrUnreachable) {
+		w.log.Infof("describe waiting upload=%s: %s", job.UploadID, err.Error())
+		return stemsLater, true
+	}
+	if err != nil {
+		w.log.Errorf("describe failed upload=%s err=%s", job.UploadID, err.Error())
+		return stemsLater, false
+	}
+	if !desc.IsMusic {
+		w.log.Infof("described upload=%s: no musical style heard (music=%.2f)", job.UploadID, desc.Music)
+		return stemsDone, false
+	}
+	if w.queue.IsCanceled(ctx, job.UploadID) {
+		return stemsDone, false
+	}
+	err = webhook.SendMusicTags(ctx, webhook.MusicTags{UploadID: job.UploadID, UserID: job.UserID, Music: desc})
+	if errors.Is(err, webhook.ErrMusicTagsRejected) {
+		w.log.Infof("music tags refused upload=%s: %s", job.UploadID, err.Error())
+		return stemsDone, false
+	}
+	if err != nil {
+		w.log.Errorf("music tags not delivered upload=%s err=%s", job.UploadID, err.Error())
+		return stemsLater, true
+	}
+	w.log.Infof("described upload=%s took=%s tags=%q", job.UploadID, time.Since(started).Round(time.Millisecond), desc.Tags)
+	return stemsDone, false
 }

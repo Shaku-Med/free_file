@@ -16,6 +16,9 @@ type StemsJob struct {
 	Prefix    string    `json:"prefix"`
 	Duration  float64   `json:"duration"`
 	CreatedAt time.Time `json:"created_at"`
+	// DescribeOnly skips separation: the backfill uses it to tag music that
+	// was separated before the sidecar could describe it.
+	DescribeOnly bool `json:"describe_only,omitempty"`
 }
 
 func (c *Client) PushStemsJob(ctx context.Context, job *StemsJob) error {

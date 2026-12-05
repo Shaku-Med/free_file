@@ -1,5 +1,6 @@
 import db from '~/lib/Database/supabase';
 import { isAuthenticated } from '~/lib/Security/Password';
+import { recordListenTaste } from '~/lib/Services/taste.server';
 import { checkWatchTimeRateLimit } from '~/routes/Api/fun/personalizationRateLimit';
 import {
   consumeWatchPlaybackToken,
@@ -97,7 +98,7 @@ export const action = async ({ request }: { request: Request }) => {
 
     const fileId = consumed.fileId;
 
-    const watchDur = await sanitizeAcceptedWatchSeconds(user.id, fileId, watchDurRaw);
+    const { accepted: watchDur, gained } = await sanitizeAcceptedWatchSeconds(user.id, fileId, watchDurRaw);
 
     const limit = await checkWatchTimeRateLimit(request, user.id);
     if (!limit.allowed) {
@@ -126,6 +127,8 @@ export const action = async ({ request }: { request: Request }) => {
       });
       if (heatErr) console.warn('record_playback_heat:', heatErr.message ?? heatErr);
     }
+
+    void recordListenTaste(user.id, fileId, gained);
 
     const nextPlaybackToken = mintWatchPlaybackToken(user.id, fileId, request.headers);
 
