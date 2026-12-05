@@ -11,9 +11,10 @@ const LOAD_KEY_NAMES = ['video_token', 'token1'] as const;
 
 function bearerFromAuthorization(request: Request): string | null {
     const raw = request.headers['authorization'];
-    if (typeof raw !== 'string') return null;
-    const m = raw.match(/^Bearer\s+(.+)$/i);
-    return m?.[1]?.trim() || null;
+    if (typeof raw !== 'string' || raw.length > 8192) return null;
+    const rest = raw.slice(6);
+    if (raw.slice(0, 6).toLowerCase() !== 'bearer' || !/^\s/.test(rest)) return null;
+    return rest.trim() || null;
 }
 
 async function userFromLoadToken(

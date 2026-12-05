@@ -13,6 +13,30 @@ export function githubRepoForProfilePath(userGithubRepo: string | null | undefin
   return githubRepoForProfile();
 }
 
+function profilePicRepoPath(stored: string): string | null {
+  let path = stored.trim();
+  if (/^https?:\/\//i.test(path)) {
+    let url: URL;
+    try {
+      url = new URL(path);
+    } catch {
+      return null;
+    }
+    if (url.hostname !== "raw.githubusercontent.com") return null;
+    const m = url.pathname.match(/^\/[^/]+\/[^/]+\/main\/(.+)$/);
+    if (!m) return null;
+    try {
+      path = decodeURIComponent(m[1]);
+    } catch {
+      return null;
+    }
+  }
+  path = path.replace(/^\/+/, "");
+  if (!path || path.length > 300 || /[\\%\u0000-\u001f]/.test(path)) return null;
+  if (path.split("/").some((s) => s === "" || s === "." || s === "..")) return null;
+  return path;
+}
+
 export async function deleteOldProfilePicIfNeeded(
   githubClient: GitHubClient,
   currentProfilePic: string | null | undefined,
@@ -20,14 +44,9 @@ export async function deleteOldProfilePicIfNeeded(
   username: string,
 ) {
   if (!currentProfilePic) return;
-  let oldPath: string | null = null;
-  if (currentProfilePic.includes("raw.githubusercontent.com")) {
-    const urlMatch = currentProfilePic.match(/\/main\/(.+)$/);
-    if (urlMatch?.[1]) oldPath = urlMatch[1];
-  } else {
-    oldPath = currentProfilePic;
-  }
-  if (!oldPath || oldPath === newPath) return;
+  const oldPath = profilePicRepoPath(currentProfilePic);
+  // Only ever delete inside the user's own folder, whatever the stored value says.
+  if (!oldPath || oldPath === newPath || !oldPath.startsWith(`${username}/`)) return;
   const oldSha = await githubClient.getFileSha(oldPath);
   if (oldSha) {
     try {

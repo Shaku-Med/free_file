@@ -31,6 +31,9 @@ env:
   # action into the Node 24 runner so we don't fail on Sept 16, 2026.
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
+permissions:
+  contents: read
+
 jobs:
   changes:
     name: Detect changed services

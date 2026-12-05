@@ -99,11 +99,14 @@ function getThemeColors() {
 }
 
 function isAllowedUrl(url) {
-  return (
-    url.startsWith('https://memories.brozy.org') ||
-    url.startsWith('http://localhost:') ||
-    url.startsWith('http://127.0.0.1:')
-  );
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (u.origin === 'https://memories.brozy.org') return true;
+  return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1');
 }
 
 function createWindow() {

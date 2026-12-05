@@ -192,7 +192,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         };
 
         const extractScriptJson = (html: string): any[] => {
-            const scriptMatches = html.matchAll(/<script[^>]*>(.*?)<\/script>/gis);
+            const scriptMatches = html.matchAll(/<script[^>]*>(.*?)<\/script[^>]*>/gis);
             const results: any[] = [];
             for (const match of scriptMatches) {
                 const content = match[1].trim();

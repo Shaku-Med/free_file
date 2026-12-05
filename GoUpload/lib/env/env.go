@@ -32,6 +32,20 @@ func GetInt64(key string, fallback int64) int64 {
 	return parsed
 }
 
+// GetInt is GetInt64 for values that end up as an int, so an out of range
+// setting falls back instead of wrapping.
+func GetInt(key string, fallback int) int {
+	val := EnvValidator(key)
+	if val == "" {
+		return fallback
+	}
+	parsed, err := strconv.Atoi(val)
+	if err != nil {
+		return fallback
+	}
+	return parsed
+}
+
 func IsDev() bool {
 	return normalize(EnvValidator("APP_ENV")) == "development" || normalize(EnvValidator("APP_ENV")) == "dev"
 }

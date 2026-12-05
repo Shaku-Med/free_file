@@ -152,10 +152,7 @@ function getCookieDomainForUrl(rawUrl: string): string {
         const u = new URL(rawUrl);
         let host = u.hostname;
         
-        if (host.includes('youtube.com')) {
-            return '.youtube.com';
-        }
-        if (host.includes('youtu.be')) {
+        if (hostIs(host, 'youtube.com') || hostIs(host, 'youtu.be')) {
             return '.youtube.com';
         }
         
@@ -256,17 +253,21 @@ function isRateLimitError(error: string): boolean {
            lowerError.includes('exceeding the rate limit');
 }
 
+function hostIs(host: string, domain: string): boolean {
+    return host === domain || host.endsWith(`.${domain}`);
+}
+
 function getBaseUrlFromHostname(hostname: string): string {
-    if (hostname.includes('youtube.com') || hostname.includes('youtu.be')) {
+    if (hostIs(hostname, 'youtube.com') || hostIs(hostname, 'youtu.be')) {
         return 'https://www.youtube.com';
     }
-    if (hostname.includes('facebook.com') || hostname.includes('fb.com') || hostname.includes('fb.watch')) {
+    if (hostIs(hostname, 'facebook.com') || hostIs(hostname, 'fb.com') || hostIs(hostname, 'fb.watch')) {
         return 'https://www.facebook.com';
     }
-    if (hostname.includes('instagram.com') || hostname.includes('instagr.am')) {
+    if (hostIs(hostname, 'instagram.com') || hostIs(hostname, 'instagr.am')) {
         return 'https://www.instagram.com';
     }
-    if (hostname.includes('tiktok.com') || hostname.includes('vm.tiktok.com')) {
+    if (hostIs(hostname, 'tiktok.com')) {
         return 'https://www.tiktok.com';
     }
     return `https://${hostname}`;

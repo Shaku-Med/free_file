@@ -30,7 +30,7 @@ const waitTimeout = 15 * time.Second
 var sem chan struct{}
 
 func init() {
-	n := int(env.GetInt64("IMAGE_CONCURRENCY", 0))
+	n := env.GetInt("IMAGE_CONCURRENCY", 0)
 	if n <= 0 {
 		// Half the cores, clamped to 2..4. The floor is 2 rather than 1 because
 		// most of the wall time here is the vision sidecar call, which is

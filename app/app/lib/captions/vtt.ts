@@ -151,7 +151,11 @@ function stripControlChars(input: string): string {
 
 export function sanitizeCueText(input: string): string {
   let out = String(input ?? "")
-  out = out.replace(/<[^>]*>/g, "")
+  let previous: string
+  do {
+    previous = out
+    out = out.replace(/<[^>]*>/g, "")
+  } while (out !== previous)
   out = out.replace(/&(?:amp|lt|gt|quot|#39|apos|nbsp);/g, (m) => HTML_ENTITY_MAP[m] ?? "")
   out = out.replace(/&#x?[0-9a-f]+;/gi, "")
   out = out.replace(/\r\n?/g, "\n")

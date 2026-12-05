@@ -187,7 +187,7 @@ func main() {
 		PublicHost:     env.Get("PUBLIC_HOST", ""),
 		RequireBind:    env.Get("REQUIRE_FINGERPRINT", "0") == "1",
 		StrictIPBind:   env.Get("STRICT_IP_BINDING", "0") == "1",
-		MaxIPsPerToken: int(env.GetInt64("MAX_IPS_PER_TOKEN", 0)),
+		MaxIPsPerToken: env.GetInt("MAX_IPS_PER_TOKEN", 0),
 		FileCache:      fileCache,
 		RateLimit:      ratelimit.New(),
 		Allowlist:      guest.NewAllowlist(10 * time.Minute),

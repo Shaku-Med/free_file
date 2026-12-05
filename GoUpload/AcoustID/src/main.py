@@ -11,6 +11,7 @@ from __future__ import annotations
 import hmac
 import logging
 import os
+import re
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -95,10 +96,19 @@ def _sweep_stale_clips(max_age_seconds: int = 3600) -> None:
         log.info("cleaned %d stale clip(s)", removed)
 
 
+_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+
+def _valid_id(value: str | None) -> str:
+    v = (value or "").strip()
+    return v if _ID_RE.fullmatch(v) else ""
+
+
 def _suffix_for(name: str | None) -> str:
     ext = Path(name or "").suffix.lower()
-    if ext in config.ALLOWED_SUFFIXES:
-        return ext
+    for allowed in config.ALLOWED_SUFFIXES:
+        if ext == allowed:
+            return allowed
     return ".mp3"
 
 
@@ -129,16 +139,16 @@ async def identify(
 ):
     _check_secret(x_internal_secret)
 
-    jid = (job_id or "").strip()
-    uid = (upload_id or "").strip()
+    jid = _valid_id(job_id)
+    uid = _valid_id(upload_id)
     if not jid or not uid:
-        raise HTTPException(status_code=400, detail="job_id and upload_id required")
+        raise HTTPException(status_code=400, detail="valid job_id and upload_id required")
 
     if not ac.fpcalc_available():
         raise HTTPException(status_code=503, detail="fpcalc not installed")
 
     suffix = _suffix_for(file.filename)
-    clip_name = f"{jid}_{uuid.uuid4().hex}{suffix}"
+    clip_name = f"{uuid.uuid4().hex}{suffix}"
     clip_path = os.path.join(config.CLIPS_DIR, clip_name)
 
     written = 0
@@ -206,9 +216,9 @@ async def cancel(
     x_internal_secret: str | None = Header(default=None),
 ):
     _check_secret(x_internal_secret)
-    jid = (job_id or "").strip()
+    jid = _valid_id(job_id)
     if not jid:
-        raise HTTPException(status_code=400, detail="job_id required")
+        raise HTTPException(status_code=400, detail="valid job_id required")
     worker.request_cancel(jid)
     return {"ok": True, "cancelled": jid}
 

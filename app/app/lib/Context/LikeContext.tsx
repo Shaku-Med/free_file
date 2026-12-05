@@ -31,7 +31,7 @@ interface LikeProviderProps {
 
 export const LikeProvider: React.FC<LikeProviderProps> = ({ children }) => {
   const [likeData, setLikeData] = useState<Record<string, LikeData>>({});
-  const [sessionId] = useState(() => `session_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`);
+  const [sessionId] = useState(() => `session_${crypto.randomUUID()}`);
 
   const addLike = useCallback((id: string) => {
     setLikeData(prev => {
