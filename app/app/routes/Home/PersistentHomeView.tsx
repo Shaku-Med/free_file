@@ -30,10 +30,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MediaGridSkeleton, ReelShelf } from "~/components/MediaShelf";
 
-import { Link } from "react-router";
 import { useFileContext } from "~/lib/Context/Context";
 import { cn } from "~/lib/utils";
-import { FEED_CATEGORIES } from "~/lib/feed/feedCategories";
+import { useFeedChips } from "~/lib/feed/useFeedChips";
+import FeedChipBar, { ChipLink } from "~/components/FeedChipBar";
 import SuggestedCreatorsRow, {
   type SuggestedCreator,
 } from "./components/SuggestedCreatorsRow";
@@ -93,6 +93,8 @@ export default function PersistentHomeView() {
       prev.map((f) => (f.id === fileId || f.unique_id === fileId ? { ...f, ...updates } : f)),
     );
   }, [setFiles]);
+
+  const feedChips = useFeedChips(userId);
 
   // "People you may know" pool, fetched once per session. Rotated across
   // multiple feed positions so different creators surface each time.
@@ -213,39 +215,22 @@ export default function PersistentHomeView() {
 
   return (
     <div className="w-full min-w-0">
-      {/* YouTube-style filter chips: All + categories. Functional  drives the feed. */}
-      <div className="-mx-1 mb-6 flex gap-3 overflow-x-auto px-1 pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {/* Photos live on their own page; this is the way there on phones,
-            which have no sidebar. */}
-        <Link
-          to="/posts"
-          prefetch="intent"
-          className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-border px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
-        >
-          <Images className="h-4 w-4" aria-hidden />
-          Posts
-        </Link>
-        <span aria-hidden className="my-1.5 w-px shrink-0 bg-border" />
-        {[null, ...FEED_CATEGORIES].map((value) => {
-          const label = value ?? "All";
-          const active = (feedCategory ?? null) === value;
-          return (
-            <button
-              key={label}
-              type="button"
-              onClick={() => setFeedCategory(value)}
-              className={cn(
-                "h-8 shrink-0 whitespace-nowrap rounded-md px-3 text-sm font-medium transition-colors",
-                active
-                  ? "bg-foreground text-background"
-                  : "bg-muted text-foreground hover:bg-accent hover:text-accent-foreground",
-              )}
-            >
-              {label}
-            </button>
-          );
-        })}
-      </div>
+      <FeedChipBar
+        chips={feedChips}
+        value={feedCategory ?? null}
+        onChange={setFeedCategory}
+        leading={
+          <>
+            {/* Photos live on their own page; this is the way there on phones,
+                which have no sidebar. */}
+            <ChipLink to="/posts">
+              <Images className="size-4" aria-hidden />
+              Posts
+            </ChipLink>
+            <span aria-hidden className="my-1.5 w-px shrink-0 bg-border" />
+          </>
+        }
+      />
       {files.length > 0 ? (
         <>
           {userId ? (

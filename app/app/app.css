@@ -55,6 +55,7 @@
      what used to scroll straight over the composer, so it needs to clear them
      while staying under the tab bar it docks against. */
   --z-comment-dock: 10000000;
+  --z-feed-chips: 5000000;        /* sticky feed tag bar: over cards, under the navbar */
   --z-app-chrome: 100000000;      /* sticky navbar + mobile tab bar */
   --z-mini-player: 2147483646;    /* floating mini player */
   --z-sidebar-sheet: 10000000000; /* mobile sidebar sheet (over chrome) */
@@ -218,6 +219,42 @@ html[data-reel-fullscreen] [data-app-chrome] {
 }
 .tabbar-glass-selection {
   background-color: var(--tabbar-selection);
+}
+
+/* Feed tag chips, the tab bar's glass at chip size: a faint fill of the text
+   colour with a bright rim along the top edge and a hairline all round. The
+   picked chip is solid, with a little shine left on top. */
+.chip-glass {
+  --chip-rim: rgb(255 255 255 / 0.6);
+  background-color: color-mix(in oklab, var(--foreground) 6%, transparent);
+  background-image: linear-gradient(
+    to bottom,
+    color-mix(in oklab, var(--foreground) 3%, transparent),
+    transparent
+  );
+  box-shadow:
+    inset 0 1px 0 0 var(--chip-rim),
+    inset 0 0 0 1px color-mix(in oklab, var(--foreground) 9%, transparent);
+  transition: background-color 150ms ease, box-shadow 150ms ease, color 150ms ease;
+}
+.chip-glass:hover {
+  background-color: color-mix(in oklab, var(--foreground) 11%, transparent);
+}
+.chip-glass[aria-pressed="true"] {
+  background-color: var(--foreground);
+  background-image: linear-gradient(to bottom, rgb(255 255 255 / 0.16), transparent 65%);
+  color: var(--background);
+  box-shadow:
+    inset 0 1px 0 0 rgb(255 255 255 / 0.28),
+    0 1px 2px 0 rgb(0 0 0 / 0.18);
+}
+.dark .chip-glass {
+  --chip-rim: rgb(255 255 255 / 0.1);
+}
+@media (prefers-color-scheme: dark) {
+  .system .chip-glass {
+    --chip-rim: rgb(255 255 255 / 0.1);
+  }
 }
 
 /* Glass over a video, whatever the theme: the app's dark scheme reel controls. */
@@ -490,6 +527,15 @@ img {
       background: var(--primary);
       border-radius: 10px;
   }
+}
+
+/* Rows that scroll sideways by swipe or their own arrows. Plain CSS like the
+   rules above: a Tailwind utility sits in a layer and loses to them. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Phones and tablets show no scrollbars of their own, like the app; the green

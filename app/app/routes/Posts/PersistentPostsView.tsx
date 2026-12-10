@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Images, Plus, TriangleAlert } from "lucide-react";
 import { useFileContext } from "~/lib/Context/Context";
 import { FEED_CATEGORIES } from "~/lib/feed/feedCategories";
-import { cn } from "~/lib/utils";
+import FeedChipBar from "~/components/FeedChipBar";
 import type { FileType } from "~/lib/types";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
@@ -83,27 +83,7 @@ export default function PersistentPostsView() {
         )}
       </header>
 
-      <div className="-mx-1 mb-6 flex gap-3 overflow-x-auto px-1 pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {[null, ...FEED_CATEGORIES].map((value) => {
-          const active = category === value;
-          return (
-            <button
-              key={value ?? "all"}
-              type="button"
-              aria-pressed={active}
-              onClick={() => setCategory(value)}
-              className={cn(
-                "h-8 shrink-0 whitespace-nowrap rounded-md px-3 text-sm font-medium transition-colors",
-                active
-                  ? "bg-foreground text-background"
-                  : "bg-muted text-foreground hover:bg-accent hover:text-accent-foreground",
-              )}
-            >
-              {value ?? "All"}
-            </button>
-          );
-        })}
-      </div>
+      <FeedChipBar chips={FEED_CATEGORIES} value={category} onChange={setCategory} />
 
       {initialLoading ? (
         <PostsSkeleton />

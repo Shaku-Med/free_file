@@ -150,6 +150,7 @@ export default [
         route(`auth/remove-account`, 'routes/Api/auth/remove-account.tsx'),
         route(`server-env`, 'routes/Api/server-env/index.tsx'),
         route(`suggested-creators`, 'routes/Api/suggested-creators/index.tsx'),
+        route(`feed-chips`, 'routes/Api/feed-chips/index.tsx'),
         route(`sitemap`, 'routes/Api/sitemap/index.tsx'),
         route(`indexnow`, 'routes/Api/indexnow/index.tsx'),
     ]),
