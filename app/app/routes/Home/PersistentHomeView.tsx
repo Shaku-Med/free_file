@@ -227,7 +227,6 @@ export default function PersistentHomeView() {
               <Images className="size-4" aria-hidden />
               Posts
             </ChipLink>
-            <span aria-hidden className="my-1.5 w-px shrink-0 bg-border" />
           </>
         }
       />

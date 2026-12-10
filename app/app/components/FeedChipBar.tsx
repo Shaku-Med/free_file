@@ -59,7 +59,7 @@ export default function FeedChipBar({ chips, value, onChange, leading }: Props) 
   return (
     <div
       className={cn(
-        "app_bleed sticky top-[var(--app-top-nav-h,3.5rem)] z-[var(--z-feed-chips)] mb-3 py-3 backdrop-blur-md",
+        "feed-chip-bar app_bleed sticky top-[var(--app-top-nav-h,3.5rem)] z-[var(--z-feed-chips)] mb-3 py-3 backdrop-blur-md",
         onCard
           ? "bg-card/90 supports-[backdrop-filter]:bg-card/75"
           : "bg-background/90 supports-[backdrop-filter]:bg-background/75",
