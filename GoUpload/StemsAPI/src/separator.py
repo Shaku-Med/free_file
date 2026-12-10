@@ -10,6 +10,7 @@ and snares.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
 import logging
@@ -66,15 +67,32 @@ class _AbsentTorchaudio(types.ModuleType):
         raise AttributeError(f"torchaudio is not installed (wanted torchaudio.{name})")
 
 
-def allow_missing_torchaudio() -> None:
+_UNSET = object()
+
+
+@contextlib.contextmanager
+def torchaudio_placeholder():
     """htdemucs imports openunmix.filtering, and openunmix imports torchaudio at
     the top of its package for file helpers this service never calls (ffmpeg
     decodes the audio). The image leaves torchaudio out, so a placeholder lets
-    that import through while any real use still fails loudly."""
-    if isinstance(sys.modules.get("torchaudio"), types.ModuleType):
+    those imports through while any real use still fails loudly.
+
+    It is taken out again afterwards. transformers asks importlib whether
+    torchaudio is installed, and a module in sys.modules without a spec makes
+    that raise instead of answering no, so the describer could never load."""
+    held = sys.modules.get("torchaudio", _UNSET)
+    missing = held is None or (held is _UNSET and importlib.util.find_spec("torchaudio") is None)
+    if not missing:
+        yield
         return
-    if importlib.util.find_spec("torchaudio") is None:
-        sys.modules["torchaudio"] = _AbsentTorchaudio("torchaudio")
+    sys.modules["torchaudio"] = _AbsentTorchaudio("torchaudio")
+    try:
+        yield
+    finally:
+        if held is _UNSET:
+            sys.modules.pop("torchaudio", None)
+        else:
+            sys.modules["torchaudio"] = held
 
 
 def load_model(path: str, expected_sha256: str):
@@ -83,15 +101,15 @@ def load_model(path: str, expected_sha256: str):
     global _model
     if _model is not None:
         return _model
-    allow_missing_torchaudio()
-    import torch
-    from demucs.states import load_model as demucs_load
+    with torchaudio_placeholder():
+        import torch
+        from demucs.states import load_model as demucs_load
 
-    actual = sha256_file(path)
-    if actual != expected_sha256.lower():
-        raise RuntimeError(f"stems model hash mismatch: {actual}")
-    package = torch.load(path, map_location="cpu", weights_only=False)
-    model = demucs_load(package)
+        actual = sha256_file(path)
+        if actual != expected_sha256.lower():
+            raise RuntimeError(f"stems model hash mismatch: {actual}")
+        package = torch.load(path, map_location="cpu", weights_only=False)
+        model = demucs_load(package)
     model.eval()
     if tuple(model.sources) != SOURCES or model.samplerate != SAMPLE_RATE:
         raise RuntimeError(f"unexpected stems model: {model.sources} @ {model.samplerate}")
@@ -158,9 +176,9 @@ def band_energy(mono: np.ndarray, stem: str, first: int, frames: int, offset: in
 
 def separate_bands(model, wav: np.ndarray, threads: int) -> dict:
     """Band curves for the whole track, separated chunk by chunk."""
-    allow_missing_torchaudio()
     import torch
-    from demucs.apply import apply_model
+    with torchaudio_placeholder():
+        from demucs.apply import apply_model
 
     n = wav.shape[1]
     total = frame_count(n)

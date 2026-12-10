@@ -28,7 +28,8 @@ def echo_apply(model, mix, **_):
 
 @pytest.fixture(autouse=True)
 def patch_apply(monkeypatch):
-    import demucs.apply
+    with separator.torchaudio_placeholder():
+        import demucs.apply
 
     monkeypatch.setattr(demucs.apply, "apply_model", echo_apply)
 
@@ -71,19 +72,24 @@ def test_model_hash_is_checked_before_loading(tmp_path):
         separator.load_model(str(bad), "0" * 64)
 
 
-def test_htdemucs_imports_without_torchaudio():
-    # The image leaves torchaudio out; openunmix still imports it on load. Called
-    # twice because loading and separating each call it.
+def test_htdemucs_and_transformers_share_a_process_without_torchaudio():
+    # The image leaves torchaudio out; openunmix still imports it on load. The
+    # placeholder must be gone afterwards: left behind, it made transformers
+    # fail to import and StemsAPI crash on every start.
     code = (
-        "import sys; sys.modules['torchaudio'] = None\n"
+        "import sys, importlib.util; sys.modules['torchaudio'] = None\n"
         "import separator\n"
-        "separator.allow_missing_torchaudio(); separator.allow_missing_torchaudio()\n"
-        "import demucs.htdemucs, demucs.apply, torchaudio\n"
-        "try:\n"
-        "    torchaudio.load\n"
-        "except AttributeError:\n"
-        "    print('ok')\n"
+        "with separator.torchaudio_placeholder():\n"
+        "    import demucs.htdemucs, demucs.apply, demucs.states, torchaudio\n"
+        "    try:\n"
+        "        torchaudio.load\n"
+        "    except AttributeError:\n"
+        "        print('placeholder')\n"
+        "assert importlib.util.find_spec('torchaudio') is None\n"
+        "from transformers import ASTForAudioClassification, ClapModel, ClapProcessor\n"
+        "from transformers.utils import is_torchaudio_available\n"
+        "print('torchaudio', is_torchaudio_available())\n"
     )
     src = os.path.join(os.path.dirname(__file__), "..", "src")
-    out = subprocess.run([sys.executable, "-c", code], cwd=src, capture_output=True, text=True, timeout=120)
-    assert out.stdout.strip() == "ok", out.stderr
+    out = subprocess.run([sys.executable, "-c", code], cwd=src, capture_output=True, text=True, timeout=300)
+    assert out.stdout.split() == ["placeholder", "torchaudio", "False"], out.stderr
