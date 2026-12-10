@@ -74,10 +74,10 @@ RUN useradd -r -u 10002 stems && chown -R stems:stems /app \
  && chmod 0444 /opt/stems/955717e8-8726e21a.th /opt/clap/* /opt/ast/*
 USER stems
 
-# Load every model as the user that serves them, so a broken install or weights
-# it can't read fail the build and not the first upload.
-RUN python -c "import separator, os; separator.load_model(os.environ['STEMS_MODEL'], os.environ['STEMS_MODEL_SHA256']); print('htdemucs ok')" \
- && python -c "import describe, os; e = os.environ; describe.Describer(e['CLAP_MODEL_DIR'], e['CLAP_MODEL_SHA256'], e['AST_MODEL_DIR'], e['AST_MODEL_SHA256'], 1); print('ast and clap ok')"
+# Load and run every model the way the service starts, in one process, so a
+# broken install or models that can't share a process fail the build and not
+# the running service.
+RUN python src/startup_check.py
 
 EXPOSE 3010
 # Lowest CPU priority: uploads and playback always come first.
