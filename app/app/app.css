@@ -221,21 +221,16 @@ html[data-reel-fullscreen] [data-app-chrome] {
   background-color: var(--tabbar-selection);
 }
 
-/* Feed tag chips, the tab bar's glass at chip size: a faint fill of the text
-   colour with a bright rim along the top edge and a hairline all round. The
-   picked chip is solid, with a little shine left on top. */
+/* Feed tag chips: a soft fill of the text colour with no edge, so they melt
+   into the header. The picked chip is solid, with a little shine on top. */
 .chip-glass {
-  --chip-rim: rgb(255 255 255 / 0.6);
   background-color: color-mix(in oklab, var(--foreground) 6%, transparent);
   background-image: linear-gradient(
     to bottom,
     color-mix(in oklab, var(--foreground) 3%, transparent),
     transparent
   );
-  box-shadow:
-    inset 0 1px 0 0 var(--chip-rim),
-    inset 0 0 0 1px color-mix(in oklab, var(--foreground) 9%, transparent);
-  transition: background-color 150ms ease, box-shadow 150ms ease, color 150ms ease;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 .chip-glass:hover {
   background-color: color-mix(in oklab, var(--foreground) 11%, transparent);
@@ -244,17 +239,13 @@ html[data-reel-fullscreen] [data-app-chrome] {
   background-color: var(--foreground);
   background-image: linear-gradient(to bottom, rgb(255 255 255 / 0.16), transparent 65%);
   color: var(--background);
-  box-shadow:
-    inset 0 1px 0 0 rgb(255 255 255 / 0.28),
-    0 1px 2px 0 rgb(0 0 0 / 0.18);
 }
-.dark .chip-glass {
-  --chip-rim: rgb(255 255 255 / 0.1);
-}
-@media (prefers-color-scheme: dark) {
-  .system .chip-glass {
-    --chip-rim: rgb(255 255 255 / 0.1);
-  }
+
+/* The tag bar carries on the header under the navbar, so the navbar drops its
+   bottom line while one is on screen. Home and Posts stay mounted when you
+   leave them, hidden inside an aria-hidden wrapper, so those don't count. */
+#scroll_container:has(.feed-chip-bar:not([aria-hidden="true"] *)) .app-nav-edge {
+  border-bottom-color: transparent;
 }
 
 /* Glass over a video, whatever the theme: the app's dark scheme reel controls. */

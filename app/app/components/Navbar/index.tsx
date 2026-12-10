@@ -210,7 +210,7 @@ export default function Navbar({ hasScrolled = { state: false, opacityLevel: 0 }
         <div
           aria-hidden
           className={cn(
-            "pointer-events-none absolute inset-0 border-b border-border/40 backdrop-blur-md",
+            "app-nav-edge pointer-events-none absolute inset-0 border-b border-border/40 backdrop-blur-md",
             expandedDesktop
               ? "bg-card/90 supports-[backdrop-filter]:bg-card/75"
               : "bg-background/90 supports-[backdrop-filter]:bg-background/75",
