@@ -8,7 +8,7 @@ import VideoCard, { requestVideoCardEdit } from "~/routes/Home/components/VideoC
 import Actions from "~/routes/Home/components/VideoCard/Actions";
 import type { FileType } from "~/lib/types";
 import { invalidateStudioCache, useStudioData } from "~/lib/studio/studioCache";
-import { visibilityOf, type FileVisibility } from "~/lib/Security/visibility";
+import { ownerVisibilityChoices, visibilityOf, type FileVisibility } from "~/lib/Security/visibility";
 import { hasPendingQualities, isStillProcessing } from "~/lib/files/uploadStatus";
 import { cleanStudioSearch, STUDIO_SEARCH_MAX } from "~/lib/studio/search";
 import {
@@ -33,6 +33,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
 import {
@@ -120,7 +121,7 @@ const VISIBILITY_ITEMS: ReadonlyArray<{
 function lockReason(flag?: string | null): string {
   return flag === "harmful"
     ? "Locked while this is reviewed. It stays private until then."
-    : "Flagged as adult, so it stays unlisted. The link still works.";
+    : "Flagged as adult, so it can't be public. Keep it unlisted or make it private.";
 }
 
 function PrivacyChip({
@@ -134,10 +135,11 @@ function PrivacyChip({
   const active = VISIBILITY_ITEMS.find((v) => v.value === current) ?? VISIBILITY_ITEMS[0];
   const ActiveIcon = active.icon;
   const locked = post.visibility_locked === true;
+  const choices = ownerVisibilityChoices(post);
 
-  // Locked files render the state as plain text, not a disabled menu. Showing a
+  // Frozen files render the state as plain text, not a disabled menu. Showing a
   // menu you cannot use invites people to keep clicking it.
-  if (locked) {
+  if (choices.length === 0) {
     return (
       <span
         title={lockReason(post.moderation_flag)}
@@ -155,21 +157,22 @@ function PrivacyChip({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
+          title={locked ? lockReason(post.moderation_flag) : undefined}
           className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-background/60 px-2 py-1 text-xs text-foreground transition-colors hover:bg-muted/40"
         >
-          <ActiveIcon className="h-3.5 w-3.5" />
+          {locked ? <ShieldAlert className="h-3.5 w-3.5" /> : <ActiveIcon className="h-3.5 w-3.5" />}
           <span>{active.chip}</span>
           <ChevronDown className="h-3 w-3 text-muted-foreground" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
-        {VISIBILITY_ITEMS.map((item) => {
+        {VISIBILITY_ITEMS.filter((item) => choices.includes(item.value)).map((item) => {
           const Icon = item.icon;
           return (
             <DropdownMenuItem
               key={item.value}
               onSelect={() => onChange(item.value)}
-              className="gap-2 items-start"
+              className={cn("gap-2 items-start", item.value === current && "bg-accent")}
             >
               <Icon className="h-3.5 w-3.5 mt-0.5 shrink-0" />
               <span className="flex flex-col">
@@ -179,6 +182,14 @@ function PrivacyChip({
             </DropdownMenuItem>
           );
         })}
+        {locked ? (
+          <>
+            <DropdownMenuSeparator />
+            <p className="px-2 py-1.5 text-[11px] leading-snug text-muted-foreground">
+              {lockReason(post.moderation_flag)}
+            </p>
+          </>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -503,8 +514,8 @@ export default function StudioPostsPage() {
     const current = visibilityOf(post);
     if (current === next) return;
     // The server refuses this anyway; bailing here just avoids a pointless
-    // request and an optimistic flicker on a file that cannot move.
-    if (post.visibility_locked === true) return;
+    // request and an optimistic flicker on a file that cannot move there.
+    if (!ownerVisibilityChoices(post).includes(next)) return;
 
     setBusyId(post.id);
     const revert = () =>

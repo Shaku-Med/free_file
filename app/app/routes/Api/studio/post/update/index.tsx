@@ -1,9 +1,13 @@
 import { isAuthenticated } from "~/lib/Security/Password";
 import db from "~/lib/Database/supabase";
+import { invalidateFileByUniqueId } from "~/lib/Services/accessCache.server";
+import { isSameOrigin } from "~/lib/Security/sameOrigin.server";
+import { rateLimiter } from "~/routes/Auth/fun/rateLimit.server";
 import {
-  canOwnerChangeVisibility,
+  canOwnerSetVisibility,
   isFileVisibility,
   visibilityOf,
+  visibilityRefusal,
   type FileVisibility,
 } from "~/lib/Security/visibility";
 
@@ -33,8 +37,12 @@ interface UpdateBody {
 export const action = async ({ request }: { request: Request }) => {
   try {
     if (request.method !== "POST") return denyErr(405);
+    if (!isSameOrigin(request)) return denyErr(403);
     const user = await isAuthenticated(request, ["id"]).catch(() => null);
     if (!user?.id || !db) return denyErr(401);
+    // Same budget as the edit dialog's endpoint, so the two can't be alternated.
+    const limit = await rateLimiter.checkLimit(user.id, "file-edit", 30, 60_000, 5 * 60_000);
+    if (!limit.allowed) return toJson({ error: "Too many changes. Wait a minute and try again." }, 429);
 
     let body: UpdateBody;
     try {
@@ -50,7 +58,7 @@ export const action = async ({ request }: { request: Request }) => {
 
     const { data: existing, error: lookupErr } = await db
       .from("files")
-      .select("id, owner_id, visibility, is_public, visibility_locked")
+      .select("id, owner_id, visibility, is_public, visibility_locked, moderation_flag")
       .eq("unique_id", uniqueId)
       .maybeSingle();
     if (lookupErr) {
@@ -89,12 +97,13 @@ export const action = async ({ request }: { request: Request }) => {
       // change anything, so a UI that always submits the current setting still
       // works on a locked file.
       if (requested !== current) {
-        // The owner does not get to undo a moderation decision. The database
-        // trigger refuses this too; this check exists so the caller gets a
-        // usable error instead of a 500 out of Postgres.
-        if (!canOwnerChangeVisibility(existing as Record<string, unknown>)) {
+        // The owner does not get to undo a moderation decision: adult files
+        // stay unlisted or private, harmful ones stay put. The database trigger
+        // refuses this too; this check exists so the caller gets a usable
+        // error instead of a 500 out of Postgres.
+        if (!canOwnerSetVisibility(existing as Record<string, unknown>, requested)) {
           return toJson(
-            { error: "Visibility is locked pending review.", code: "visibility_locked" },
+            { error: visibilityRefusal(existing as Record<string, unknown>), code: "visibility_locked" },
             403,
           );
         }
@@ -117,9 +126,20 @@ export const action = async ({ request }: { request: Request }) => {
       .update(patch)
       .eq("id", (existing as { id: string }).id);
     if (updErr) {
+      // The trigger's own refusal: moderation locked the file a moment ago, or
+      // the app is live before adult_visibility_choice.sql has been run.
+      if (updErr.code === "23514") {
+        return toJson(
+          { error: visibilityRefusal(existing as Record<string, unknown>), code: "visibility_locked" },
+          403,
+        );
+      }
       console.error("[studio/post/update] update", updErr);
       return denyErr(500);
     }
+
+    // So a switch to private stops other people's playback now, not in 30 s.
+    if (patch.visibility !== undefined) invalidateFileByUniqueId(uniqueId);
 
     return toJson({ success: true });
   } catch (e) {

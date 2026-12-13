@@ -1,5 +1,5 @@
 import { memo, useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { visibilityOf, type FileVisibility } from "~/lib/Security/visibility";
+import { ownerVisibilityChoices, visibilityOf, type FileVisibility } from "~/lib/Security/visibility";
 import { SectionsHint } from "~/components/SectionsHint";
 import HoverPreview from "./VideoCard/HoverPreview";
 
@@ -176,6 +176,10 @@ const VideoCard = ({
   // UI so the owner is told why instead of being handed a control that fails.
   const [editLocked, setEditLocked] = useState(false);
   const [editLockFlag, setEditLockFlag] = useState<string | null>(null);
+  const editVisibilityChoices = ownerVisibilityChoices({
+    visibility_locked: editLocked,
+    moderation_flag: editLockFlag,
+  });
   const [editIsMusic, setEditIsMusic] = useState(Boolean(data.is_music));
   const [editCategories, setEditCategories] = useState<string[]>(() => {
     if (Array.isArray(data.categories)) return data.categories.filter((c): c is string => typeof c === "string");
@@ -1576,14 +1580,15 @@ const VideoCard = ({
               <div className="flex items-start gap-2 rounded-lg border border-border/60 bg-muted/40 px-3 py-2">
                 <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                 <p className="text-xs leading-snug text-muted-foreground">
-                  {editLockFlag === "harmful"
+                  {editVisibilityChoices.length === 0
                     ? "This is locked while it gets reviewed, so it stays private for now. You can still edit the title, description and tags."
-                    : "This was flagged as adult, so it stays unlisted. The link still works, and you can still edit everything else."}
+                    : "This was flagged as adult, so it can't be public. Keep it unlisted or make it private."}
                 </p>
               </div>
-            ) : (
+            ) : null}
+            {editVisibilityChoices.length > 0 && (
               <div className="flex flex-wrap items-center gap-2">
-                {EDIT_VISIBILITY_CHOICES.map((choice) => (
+                {EDIT_VISIBILITY_CHOICES.filter((choice) => editVisibilityChoices.includes(choice.value)).map((choice) => (
                   <Button
                     key={choice.value}
                     type="button"
@@ -1598,7 +1603,7 @@ const VideoCard = ({
                 ))}
               </div>
             )}
-            {!editLocked && (
+            {editVisibilityChoices.length > 0 && (
               <p className="text-[11px] leading-snug text-muted-foreground">
                 {EDIT_VISIBILITY_CHOICES.find((c) => c.value === editVisibility)?.hint}
               </p>

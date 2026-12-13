@@ -59,15 +59,36 @@ export function allowsListing(v: FileVisibility): boolean {
   return v === 'public';
 }
 
+const ADULT_CHOICES: readonly FileVisibility[] = ['unlisted', 'private'];
+const NO_CHOICES: readonly FileVisibility[] = [];
+
 /**
- * Whether the OWNER is allowed to change this file's visibility.
+ * The visibilities the OWNER may pick for this file.
  *
- * Locked is set by moderation and cleared only by review. This is the app side
- * check; the database trigger enforces the same rule independently, so an API
- * bug that forwards a client supplied field still cannot flip a locked file.
+ * Locked is set by moderation and cleared only by review. An adult file may
+ * move between unlisted and private but never be public; anything else locked
+ * (harmful) is frozen. This is the app side check; the database trigger
+ * enforces the same rule, so an API bug that forwards a client supplied field
+ * still cannot flip a locked file.
  */
-export function canOwnerChangeVisibility(file: {
+export function ownerVisibilityChoices(file: {
   visibility_locked?: unknown;
-}): boolean {
-  return file?.visibility_locked !== true;
+  moderation_flag?: unknown;
+}): readonly FileVisibility[] {
+  if (file?.visibility_locked !== true) return VISIBILITY_VALUES;
+  return file.moderation_flag === 'adult' ? ADULT_CHOICES : NO_CHOICES;
+}
+
+export function canOwnerSetVisibility(
+  file: { visibility_locked?: unknown; moderation_flag?: unknown },
+  next: FileVisibility,
+): boolean {
+  return ownerVisibilityChoices(file).includes(next);
+}
+
+/** Why the owner can't pick `next`, in their words. */
+export function visibilityRefusal(file: { moderation_flag?: unknown }): string {
+  return file?.moderation_flag === 'adult'
+    ? 'Adult videos can be unlisted or private, not public.'
+    : 'Visibility is locked pending review.';
 }

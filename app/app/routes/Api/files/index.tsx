@@ -8,9 +8,10 @@ import { normalizeCaptionEntries } from "~/lib/captions/vtt";
 import { isSameOrigin } from "~/lib/Security/sameOrigin.server";
 import { rateLimiter } from "~/routes/Auth/fun/rateLimit.server";
 import {
-  canOwnerChangeVisibility,
+  canOwnerSetVisibility,
   isFileVisibility,
   visibilityOf,
+  visibilityRefusal,
   type FileVisibility,
 } from "~/lib/Security/visibility";
 
@@ -221,7 +222,7 @@ export const action = async ({ request }: { request: Request }) => {
     const lookupField = isValidUUID(fileId) ? "id" : "unique_id";
     const { data: fileRow, error: fetchError } = await db
       .from("files")
-      .select("id, unique_id, owner_id, file_type, metadata, visibility, is_public, visibility_locked, thumbnails")
+      .select("id, unique_id, owner_id, file_type, metadata, visibility, is_public, visibility_locked, moderation_flag, thumbnails")
       .eq(lookupField, fileId)
       .single();
 
@@ -258,9 +259,9 @@ export const action = async ({ request }: { request: Request }) => {
           : "private";
       const current = visibilityOf(fileRow as Record<string, unknown>);
       if (requested !== current) {
-        if (!canOwnerChangeVisibility(fileRow as Record<string, unknown>)) {
+        if (!canOwnerSetVisibility(fileRow as Record<string, unknown>, requested)) {
           return toJson(
-            { error: "Visibility is locked pending review.", code: "visibility_locked" },
+            { error: visibilityRefusal(fileRow as Record<string, unknown>), code: "visibility_locked" },
             403,
           );
         }
@@ -357,6 +358,14 @@ export const action = async ({ request }: { request: Request }) => {
       .single();
 
     if (updateError) {
+      // The trigger's own refusal: moderation locked the file a moment ago, or
+      // the app is live before adult_visibility_choice.sql has been run.
+      if (updateError.code === "23514") {
+        return toJson(
+          { error: visibilityRefusal(fileRow as Record<string, unknown>), code: "visibility_locked" },
+          403,
+        );
+      }
       console.error("Failed to update file:", updateError);
       return toJson({ error: "Failed to update file" }, 500);
     }
