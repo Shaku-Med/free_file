@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCaptionResponse, parseGoreResponse, CANONICAL_CATEGORIES } from './CaptionService.js';
+import { parseCaptionResponse, parseGoreResponse, parseExplicitResponse, CANONICAL_CATEGORIES } from './CaptionService.js';
 
 test('parses clean JSON reply', () => {
   const out = parseCaptionResponse(
@@ -63,4 +63,18 @@ test('gore check treats anything else as no answer, never as a no', () => {
   assert.equal(parseGoreResponse('No gore here.'), null);
   assert.equal(parseGoreResponse('{"gore": "no"}'), null);
   assert.equal(parseGoreResponse('{"safe": true}'), null);
+});
+
+test('explicit check reads a plain, fenced or reasoned yes/no', () => {
+  assert.equal(parseExplicitResponse('{"explicit": false}'), false);
+  assert.equal(parseExplicitResponse('{"explicit": true}'), true);
+  assert.equal(parseExplicitResponse('```json\n{"explicit": false}\n```'), false);
+  assert.equal(parseExplicitResponse('<think>bikini, {nothing} exposed</think>{"explicit": false}'), false);
+});
+
+test('explicit check treats anything else as no answer, never as a no', () => {
+  assert.equal(parseExplicitResponse(''), null);
+  assert.equal(parseExplicitResponse('No, this is fine.'), null);
+  assert.equal(parseExplicitResponse('{"explicit": "no"}'), null);
+  assert.equal(parseExplicitResponse('{"gore": false}'), null);
 });

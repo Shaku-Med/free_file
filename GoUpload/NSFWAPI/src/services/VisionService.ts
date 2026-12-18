@@ -79,9 +79,11 @@ const SAFE_CONTEXT_LABELS = new Set([
   'entertainment', 'festival', 'party', 'celebration',
 ]);
 
-// A file waits on the gore check while it processes, so it gets a bounded
-// time; running out leaves the file private rather than refused.
+// A file waits on these checks while it processes, so each gets a bounded
+// time. Running out leaves the stricter outcome: private rather than refused
+// for gore, and the adult flag kept for the explicit check.
 const GORE_CHECK_BUDGET_MS = 50_000;
+const EXPLICIT_CHECK_BUDGET_MS = 50_000;
 
 export type Verdict = Pick<DetectionResult, 'isNSFW' | 'category' | 'flagReason'>;
 
@@ -146,6 +148,19 @@ export class VisionService {
     const deadline = Date.now() + GORE_CHECK_BUDGET_MS;
     for (const image of imagesBase64) {
       if (await this.captioner.isGore(image, deadline)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Second opinion on frames SafeSearch called adult: true if any of them shows
+   * explicit content. Throws when one gets no clear answer, so the flag stays.
+   */
+  async confirmExplicit(imagesBase64: string[]): Promise<boolean> {
+    if (!this.captioner.isEnabled()) throw new Error('vision model not configured');
+    const deadline = Date.now() + EXPLICIT_CHECK_BUDGET_MS;
+    for (const image of imagesBase64) {
+      if (await this.captioner.isExplicit(image, deadline)) return true;
     }
     return false;
   }

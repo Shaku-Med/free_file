@@ -1101,7 +1101,8 @@ func (w *Worker) processJob(job *queue.Job) {
 				return
 			}
 			w.nsfw.CheckGore(&visionRes)
-			w.log.Infof("vision check job=%s adult=%v flag=%q reason=%q gore=%q labels=%d", job.ID, visionRes.IsNSFW, visionRes.Category, visionRes.FlagReason, visionRes.GoreCheck, len(visionRes.Labels))
+			w.nsfw.CheckExplicit(&visionRes)
+			w.log.Infof("vision check job=%s adult=%v flag=%q reason=%q gore=%q second_opinion=%q labels=%d", job.ID, visionRes.IsNSFW, visionRes.Category, visionRes.FlagReason, visionRes.GoreCheck, visionRes.SecondOpinion, len(visionRes.Labels))
 			if visionRes.GoreConfirmed() {
 				w.rejectJob(job, rejectGraphicViolence)
 				return
@@ -1481,12 +1482,17 @@ func (w *Worker) processJob(job *queue.Job) {
 			return
 		}
 		w.nsfw.CheckGore(visionResult)
-		goreCheck := ""
+		w.nsfw.CheckExplicit(visionResult)
+		goreCheck, secondOpinion := "", ""
 		if visionResult != nil {
 			contentFlag = visionResult.Category
 			goreCheck = visionResult.GoreCheck
+			secondOpinion = visionResult.SecondOpinion
+			if secondOpinion == "cleared" {
+				isAdult = false
+			}
 		}
-		w.log.Infof("vision check job=%s adult=%v flag=%q gore=%q (checked %d frames + grid=%v)", job.ID, isAdult, contentFlag, goreCheck, len(subset), len(gridData) > 0)
+		w.log.Infof("vision check job=%s adult=%v flag=%q gore=%q second_opinion=%q (checked %d frames + grid=%v)", job.ID, isAdult, contentFlag, goreCheck, secondOpinion, len(subset), len(gridData) > 0)
 		if visionResult.GoreConfirmed() {
 			w.rejectJob(job, rejectGraphicViolence)
 			return
@@ -2037,6 +2043,10 @@ func buildVisionData(vr *nsfw.Result, title, description string, userCategories,
 	// Tells a reviewer whether a harmful file was ever seen as gore.
 	if vr.GoreCheck != "" {
 		metadata["goreCheck"] = vr.GoreCheck
+	}
+	// Explains a SafeSearch adult score that didn't end in a flag, or did.
+	if vr.SecondOpinion != "" {
+		metadata["adultSecondOpinion"] = vr.SecondOpinion
 	}
 
 	// VLM-suggested categories: only accept canonical taxonomy names so the

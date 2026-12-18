@@ -125,8 +125,8 @@ func TestVideoGoreCheckIsCapped(t *testing.T) {
 	d := f.detector(t)
 	_, res, _ := d.DetectBatchWithGrid(nil, images("gory 1", "gory 2", "gory 3", "gory 4", "gory 5"))
 	d.CheckGore(res)
-	if got := len(f.sent[0]); got != maxGoreImages {
-		t.Fatalf("sent %d images, want %d", got, maxGoreImages)
+	if got := len(f.sent[0]); got != maxVerdictImages {
+		t.Fatalf("sent %d images, want %d", got, maxVerdictImages)
 	}
 }
 
