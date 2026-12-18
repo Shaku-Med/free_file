@@ -79,7 +79,10 @@ export default defineConfig(({mode}) => {
     ...addedModules,
     server: {
       port: 3000,
-      host: true,
+      // Local only. For phone testing on your network run `npm run dev -- --host`;
+      // the dev server serves project files, so keep that to trusted networks.
+      // 127.0.0.1 rather than localhost, which can bind to ::1 alone on Windows.
+      host: '127.0.0.1',
       headers: {
         // 'Cross-Origin-Embedder-Policy': 'require-corp',
         // 'Cross-Origin-Opener-Policy': 'same-origin',
@@ -89,7 +92,6 @@ export default defineConfig(({mode}) => {
         'X-XSS-Protection': '1; mode=block',
       },
       allowedHosts: ['localhost', 'memories.brozy.org'],
-      cors: true,
     },
   }
 });
