@@ -43,9 +43,15 @@ type Result struct {
 	// CheckGore: "confirmed" means graphic gore and the upload is refused;
 	// "not confirmed" and "unavailable" leave it private for a person to review.
 	GoreCheck string `json:"-"`
+	// SecondOpinion is the vision model's look at an adult verdict, set by
+	// CheckExplicit: "confirmed" keeps the flag, "cleared" drops it, and
+	// "unavailable" keeps it because no clear answer came back.
+	SecondOpinion string `json:"-"`
 
 	// harmfulImages are the images behind a harmful verdict, for CheckGore.
 	harmfulImages [][]byte
+	// adultImages are the images behind an adult verdict, for CheckExplicit.
+	adultImages [][]byte
 }
 
 // IsHarmful reports a gore, violence or graphic medical verdict.
@@ -95,14 +101,20 @@ func NewDetector(apiURL, apiSecret string) *Detector {
 
 func (d *Detector) Detect(imageData []byte) (Result, error) {
 	res, err := d.detect(imageData, false, false)
-	if err == nil && res.IsHarmful() {
-		res.harmfulImages = [][]byte{imageData}
+	if err == nil {
+		switch res.Category {
+		case "harmful":
+			res.harmfulImages = [][]byte{imageData}
+		case "adult":
+			res.adultImages = [][]byte{imageData}
+		}
 	}
 	return res, err
 }
 
-// maxGoreImages caps the images sent for a gore check; the route takes 3.
-const maxGoreImages = 3
+// maxVerdictImages caps the images sent for a gore or explicit check; the
+// routes take 3.
+const maxVerdictImages = 3
 
 // CheckGore asks the vision model whether a harmful verdict is graphic gore
 // and records the answer on res.GoreCheck. Only a clear yes refuses the
@@ -111,7 +123,7 @@ func (d *Detector) CheckGore(res *Result) {
 	if !res.IsHarmful() || len(res.harmfulImages) == 0 {
 		return
 	}
-	gore, err := d.confirmGore(res.harmfulImages)
+	gore, err := d.askVerdict(res.harmfulImages, "gore")
 	switch {
 	case err != nil:
 		res.GoreCheck = "unavailable"
@@ -122,12 +134,41 @@ func (d *Detector) CheckGore(res *Result) {
 	}
 }
 
-func (d *Detector) confirmGore(images [][]byte) (bool, error) {
+// CheckExplicit asks the vision model whether an adult verdict really shows
+// nudity or sex and records the answer on res.SecondOpinion. SafeSearch on
+// its own over-calls adult on swimwear, underwear, dancing, bare male chests
+// and stage lighting, and almost every appeal against it was upheld. Only a
+// clear no clears the flag; any failure leaves it standing.
+func (d *Detector) CheckExplicit(res *Result) {
+	if res == nil || res.Category != "adult" || len(res.adultImages) == 0 {
+		return
+	}
+	explicit, err := d.askVerdict(res.adultImages, "explicit")
+	switch {
+	case err != nil:
+		res.SecondOpinion = "unavailable"
+	case explicit:
+		res.SecondOpinion = "confirmed"
+	default:
+		res.SecondOpinion = "cleared"
+		res.IsNSFW = false
+		res.Category = ""
+		res.FlagReason = ""
+	}
+}
+
+// askVerdict posts images to NSFWAPI's /gore or /confirm route and reads the
+// {"<key>": bool} answer. An error means no clear answer.
+func (d *Detector) askVerdict(images [][]byte, key string) (bool, error) {
+	route := map[string]string{"gore": "/gore", "explicit": "/confirm"}[key]
+	if route == "" {
+		return false, fmt.Errorf("unknown verdict %q", key)
+	}
 	if d.apiURL == "" || d.apiURL == "disabled" {
 		return false, fmt.Errorf("vision API disabled")
 	}
-	if len(images) > maxGoreImages {
-		images = images[:maxGoreImages]
+	if len(images) > maxVerdictImages {
+		images = images[:maxVerdictImages]
 	}
 	enc := make([]string, len(images))
 	for i, img := range images {
@@ -137,7 +178,7 @@ func (d *Detector) confirmGore(images [][]byte) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	req, err := http.NewRequest("POST", strings.TrimSuffix(d.apiURL, "/detect")+"/gore", bytes.NewReader(body))
+	req, err := http.NewRequest("POST", strings.TrimSuffix(d.apiURL, "/detect")+route, bytes.NewReader(body))
 	if err != nil {
 		return false, err
 	}
@@ -147,7 +188,7 @@ func (d *Detector) confirmGore(images [][]byte) (bool, error) {
 	}
 	resp, err := d.client.Do(req)
 	if err != nil {
-		return false, fmt.Errorf("gore check request failed: %w", err)
+		return false, fmt.Errorf("%s check request failed: %w", key, err)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
@@ -155,15 +196,13 @@ func (d *Detector) confirmGore(images [][]byte) (bool, error) {
 		return false, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return false, fmt.Errorf("gore check returned HTTP %d", resp.StatusCode)
+		return false, fmt.Errorf("%s check returned HTTP %d", key, resp.StatusCode)
 	}
-	var out struct {
-		Gore *bool `json:"gore"`
+	var out map[string]*bool
+	if err := json.Unmarshal(raw, &out); err != nil || out[key] == nil {
+		return false, fmt.Errorf("%s check gave no answer", key)
 	}
-	if err := json.Unmarshal(raw, &out); err != nil || out.Gore == nil {
-		return false, fmt.Errorf("gore check gave no answer")
-	}
-	return *out.Gore, nil
+	return *out[key], nil
 }
 
 // DetectGate runs the cheap adult gate: SafeSearch only (one Vision unit, no
@@ -290,7 +329,7 @@ func (d *Detector) DetectBatchWithGrid(grid []byte, frames [][]byte) (bool, *Res
 
 	isAdult := false
 	var ok []*Result
-	var harmfulFrames, harmfulGrid [][]byte
+	var harmfulFrames, harmfulGrid, adultFrames, adultGrid [][]byte
 	errCount := 0
 
 	for i := range results {
@@ -302,11 +341,24 @@ func (d *Detector) DetectBatchWithGrid(grid []byte, frames [][]byte) (bool, *Res
 		if results[i].result.IsNSFW {
 			isAdult = true
 		}
-		if results[i].result.IsHarmful() {
+		var img []byte
+		if i < offset {
+			img = grid
+		} else {
+			img = frames[i-offset]
+		}
+		switch results[i].result.Category {
+		case "harmful":
 			if i < offset {
-				harmfulGrid = append(harmfulGrid, grid)
+				harmfulGrid = append(harmfulGrid, img)
 			} else {
-				harmfulFrames = append(harmfulFrames, frames[i-offset])
+				harmfulFrames = append(harmfulFrames, img)
+			}
+		case "adult":
+			if i < offset {
+				adultGrid = append(adultGrid, img)
+			} else {
+				adultFrames = append(adultFrames, img)
 			}
 		}
 	}
@@ -316,9 +368,12 @@ func (d *Detector) DetectBatchWithGrid(grid []byte, frames [][]byte) (bool, *Res
 	}
 
 	merged := MergeResults(ok)
-	if merged.IsHarmful() {
-		// Full size frames first: the grid's cells are small for this question.
+	// Full size frames first: the grid's cells are small for these questions.
+	switch merged.Category {
+	case "harmful":
 		merged.harmfulImages = append(harmfulFrames, harmfulGrid...)
+	case "adult":
+		merged.adultImages = append(adultFrames, adultGrid...)
 	}
 	return isAdult, merged, nil
 }
