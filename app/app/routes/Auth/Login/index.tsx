@@ -12,8 +12,6 @@ import {
 import { buildPageMeta } from '~/lib/seo';
 import { Button } from '~/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '~/components/ui/avatar';
-import { Input } from '~/components/ui/input';
-import { Card, CardContent, CardHeader } from '~/components/ui/card';
 import { loginUser, appendSessionCookie } from '../fun/auth';
 import { isAuthenticated } from '~/lib/Security/Password';
 import { getCookie } from '~/lib/Security/Token';
@@ -28,7 +26,17 @@ import { checkAuthRateLimit, resetAuthRateLimit } from '../fun/rateLimit.server'
 import { isCrossOriginForgery } from '~/lib/Security/requestOrigin';
 import { issueVerifyContext, appendVerifyContextCookie } from '../fun/verification';
 import { getProfilePicUrl } from '~/lib/utils/profilePic';
-import { Eye, EyeOff, AlertCircle, Fingerprint, KeyRound, CheckCircle2, Users } from 'lucide-react';
+import { Fingerprint } from 'lucide-react';
+import {
+  AuthField,
+  AuthFooter,
+  AuthHeading,
+  AuthNotice,
+  AuthPasswordField,
+  AuthSpinner,
+  AuthSubmit,
+  authLinkClass,
+} from '../components/AuthForm';
 
 export const loader = async ({ request }: { request: Request }) => {
   const url = new URL(request.url);
@@ -145,7 +153,6 @@ const Login = () => {
   const [searchParams] = useSearchParams();
   const loaderData = useLoaderData<typeof loader>();
   const { addAccount, altAccounts } = loaderData;
-  const [showPassword, setShowPassword] = useState(false);
   const [passkeyError, setPasskeyError] = useState<string | null>(null);
   const [passkeyPending, setPasskeyPending] = useState(false);
   const [switchPending, setSwitchPending] = useState<string | null>(null);
@@ -250,199 +257,119 @@ const Login = () => {
   };
 
   return (
-    <div className="w-full">
+    <>
+      <AuthHeading title={addAccount ? 'Add another account' : 'Sign in'}>
+        {addAccount
+          ? 'Use a different username or email. You stay signed in here and can switch back any time.'
+          : 'Welcome back. Pick up where you left off.'}
+      </AuthHeading>
+
       {justVerified && (
-        <div className="mb-4 flex items-center gap-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 px-4 py-3 text-sm text-emerald-600 dark:text-emerald-400">
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
-          <span>Email verified! You can now sign in.</span>
-        </div>
+        <AuthNotice tone="success" className="mb-6">
+          Your email is verified. You can sign in now.
+        </AuthNotice>
       )}
-
       {justResetPassword && (
-        <div className="mb-4 flex items-center gap-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 px-4 py-3 text-sm text-emerald-600 dark:text-emerald-400">
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
-          <span>Password updated! Sign in with your new password.</span>
-        </div>
+        <AuthNotice tone="success" className="mb-6">
+          Your password is updated. Sign in with the new one.
+        </AuthNotice>
       )}
 
-      <Card className="border-0 bg-transparent shadow-none">
-        <CardHeader className="pb-1 pt-7 sm:pt-8 px-5 sm:px-8">
-          <div className="text-center">
-            <h1 className="text-xl font-semibold text-foreground">
-              {addAccount ? 'Add another account' : 'Welcome back'}
-            </h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {addAccount
-                ? 'Sign in with a different username or email. Your current session will be saved so you can switch back.'
-                : 'Sign in to continue to your account'}
-            </p>
-          </div>
-        </CardHeader>
-        <CardContent className="px-5 sm:px-8 pb-6 sm:pb-8 pt-4">
-          {!addAccount && altAccounts.length > 0 && (
-            <div className="mb-5 space-y-2">
-              <p className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
-                <Users className="h-3.5 w-3.5" />
-                Saved accounts on this device
-              </p>
-              <div className="flex flex-col gap-2">
-                {altAccounts.map((acc) => (
-                  <Button
-                    key={acc.id}
-                    type="button"
-                    variant="outline"
-                    className="w-full justify-start h-auto py-2.5 px-3 gap-2.5"
-                    disabled={!!switchPending}
-                    onClick={() => void switchToAccount(acc)}
-                  >
-                    {switchPending === acc.id ? (
-                      <span className="flex items-center gap-2 text-sm">
-                        <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                        Switching…
-                      </span>
-                    ) : (
-                      <>
-                        <Avatar className="h-8 w-8 shrink-0 ring-1 ring-border">
-                          <AvatarImage src={getProfilePicUrl(acc.profile_pic ?? undefined)} alt="" />
-                          <AvatarFallback className="text-xs bg-primary/10 text-primary font-medium">
-                            {acc.username.charAt(0).toUpperCase()}
-                          </AvatarFallback>
-                        </Avatar>
-                        <span className="text-sm font-medium text-left truncate">{acc.username}</span>
-                      </>
-                    )}
-                  </Button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <form method="post" className="space-y-3.5">
-            {addAccount && <input type="hidden" name="addAccount" value="1" />}
-            {passwordPromptFor && (
-              <div className="flex items-start gap-2.5 rounded-lg bg-primary/10 border border-primary/20 px-3.5 py-3 text-sm text-foreground">
-                <KeyRound className="h-4 w-4 mt-0.5 shrink-0" />
-                <span>
-                  Enter the password for <span className="font-medium">{passwordPromptFor}</span> to sign back in.
-                </span>
-              </div>
-            )}
-            {actionData && 'error' in actionData && (
-              <div className="flex items-start gap-2.5 rounded-lg bg-destructive/10 border border-destructive/20 px-3.5 py-3 text-sm text-destructive">
-                <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-                <span>{actionData.error}</span>
-              </div>
-            )}
-
-            <div className="space-y-1.5">
-              <label htmlFor="identifier" className="text-sm font-medium text-foreground">
-                Username or email
-              </label>
-              <div className="relative">
-                <Input
-                  id="identifier"
-                  name="identifier"
-                  type="text"
-                  required
-                  placeholder="Enter your username or email"
-                  autoComplete="username"
-                  className="w-full h-11 pl-10"
-                  value={identifierValue}
-                  onChange={(e) => setIdentifierValue(e.target.value)}
-                />
-                <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground/50" />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label htmlFor="password" className="text-sm font-medium text-foreground">
-                  Password
-                </label>
-                <Link to="/auth/reset" className="text-xs text-muted-foreground hover:text-primary transition-colors">
-                  Forgot password?
-                </Link>
-              </div>
-              <div className="relative">
-                <Input
-                  id="password"
-                  name="password"
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  placeholder="Enter your password"
-                  autoComplete="current-password"
-                  className="w-full h-11 pr-10"
-                />
+      {!addAccount && altAccounts.length > 0 && (
+        <section className="mb-7" aria-labelledby="saved-accounts">
+          <h2 id="saved-accounts" className="mb-2 text-sm font-medium text-foreground">
+            Accounts on this device
+          </h2>
+          <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border">
+            {altAccounts.map((acc) => (
+              <li key={acc.id}>
                 <button
                   type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground/50 hover:text-foreground transition-colors"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
+                  disabled={!!switchPending}
+                  onClick={() => void switchToAccount(acc)}
                 >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  <Avatar className="size-9 shrink-0">
+                    <AvatarImage src={getProfilePicUrl(acc.profile_pic ?? undefined)} alt="" />
+                    <AvatarFallback className="bg-muted text-sm font-medium text-foreground">
+                      {acc.username.charAt(0).toUpperCase()}
+                    </AvatarFallback>
+                  </Avatar>
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{acc.username}</span>
+                  {switchPending === acc.id && <AuthSpinner />}
                 </button>
-              </div>
-            </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
-            <Button type="submit" className="w-full h-11 font-medium" disabled={isSubmitting}>
-              {isSubmitting ? (
-                <span className="flex items-center gap-2">
-                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                  {addAccount ? 'Adding account…' : 'Signing in...'}
-                </span>
-              ) : addAccount ? (
-                'Add account'
-              ) : (
-                'Sign in'
-              )}
-            </Button>
-          </form>
+      <form method="post" className="space-y-5">
+        {addAccount && <input type="hidden" name="addAccount" value="1" />}
+        {passwordPromptFor && (
+          <AuthNotice tone="info">
+            Enter the password for <span className="font-medium">{passwordPromptFor}</span> to sign back in.
+          </AuthNotice>
+        )}
+        {actionData && 'error' in actionData && <AuthNotice tone="error">{actionData.error}</AuthNotice>}
 
-          {passkeyError && (
-            <div className="mt-3 flex items-start gap-2.5 rounded-lg bg-destructive/10 border border-destructive/20 px-3.5 py-3 text-sm text-destructive">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span>{passkeyError}</span>
-            </div>
-          )}
-
-          <div className="relative my-5">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-border/60" />
-            </div>
-            <div className="relative flex justify-center text-xs">
-              <span className="bg-background px-3 text-muted-foreground">or</span>
-            </div>
-          </div>
-
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full h-11"
-            disabled={isSubmitting || passkeyPending}
-            onClick={() => void signInWithPasskey()}
-          >
-            {passkeyPending ? (
-              <span className="flex items-center gap-2">
-                <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                Waiting for passkey...
-              </span>
-            ) : (
-              <span className="flex items-center gap-2">
-                <Fingerprint className="h-4 w-4" />
-                Sign in with passkey
-              </span>
-            )}
-          </Button>
-
-          <div className="mt-6 pt-5 border-t border-border/60 text-center text-sm text-muted-foreground">
-            Don't have an account?{' '}
-            <Link to="/auth/signup" className="text-primary font-medium hover:underline transition-colors">
-              Create account
+        <AuthField
+          id="identifier"
+          name="identifier"
+          type="text"
+          label="Username or email"
+          required
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          value={identifierValue}
+          onChange={(e) => setIdentifierValue(e.target.value)}
+        />
+        <AuthPasswordField
+          id="password"
+          name="password"
+          label="Password"
+          required
+          autoComplete="current-password"
+          aside={
+            <Link
+              to="/auth/reset"
+              className="rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Forgot password?
             </Link>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+          }
+        />
+
+        <AuthSubmit pending={isSubmitting} pendingLabel={addAccount ? 'Adding account' : 'Signing in'}>
+          {addAccount ? 'Add account' : 'Sign in'}
+        </AuthSubmit>
+      </form>
+
+      <Button
+        type="button"
+        variant="outline"
+        className="mt-3 h-11 w-full"
+        disabled={isSubmitting || passkeyPending}
+        onClick={() => void signInWithPasskey()}
+      >
+        {passkeyPending ? <AuthSpinner /> : <Fingerprint />}
+        {passkeyPending ? 'Waiting for your passkey' : 'Use a passkey'}
+      </Button>
+
+      {passkeyError && (
+        <AuthNotice tone="error" className="mt-3">
+          {passkeyError}
+        </AuthNotice>
+      )}
+
+      <AuthFooter>
+        New to Memories?{' '}
+        <Link to="/auth/signup" className={authLinkClass}>
+          Create an account
+        </Link>
+      </AuthFooter>
+    </>
   );
 }
 

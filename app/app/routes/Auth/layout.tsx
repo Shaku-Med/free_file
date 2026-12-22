@@ -4,8 +4,6 @@ import { useLoaderData } from 'react-router';
 import { getAllKeys } from '~/lib/Security/unsharedkeyEncryption/Combined/Verification/TokenKeys';
 import SetToken from '~/lib/Security/unsharedkeyEncryption/Combined/Verification/SetToken';
 import Logo from '~/components/Navbar/Logo/Logo';
-import { AuthGridFlow } from '~/components/AuthGridFlow';
-import { ShieldAlert, Image, Video } from 'lucide-react';
 
 export const loader = async ({ request }: { request: Request }) => {
   const is_auth = await isAuthenticated(request);
@@ -45,66 +43,38 @@ const layout = () => {
 
   if (data?.error) {
     return (
-      <div className="min-h-[100dvh] flex items-center justify-center p-4">
-        <div className="w-full max-w-sm rounded-xl border bg-card p-8 text-center shadow-lg">
-          <ShieldAlert className="h-8 w-8 text-destructive mx-auto mb-3" />
-          <h1 className="text-lg font-semibold text-foreground">We'll be right back</h1>
-          <p className="mt-2 text-sm text-muted-foreground">Something's not working right now. Please try again in a moment.</p>
-        </div>
+      <div className="mx-auto flex min-h-[60dvh] w-full max-w-sm flex-col justify-center px-1 py-10">
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground">We'll be right back</h1>
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+          Something's not working right now. Please try again in a moment.
+        </p>
       </div>
     );
   }
 
-  const features = [
-    { icon: Image, label: 'Photos' },
-    { icon: Video, label: 'Videos' },
-  ];
-
   return (
-    <div className="relative min-h-[100dvh] flex flex-col lg:flex-row overflow-hidden">
-      <AuthGridFlow />
+    <div className="@container">
+      <div className="flex min-h-[calc(100dvh-6rem)] items-start justify-center py-8 @3xl:items-center">
+        <div className="grid w-full max-w-sm overflow-hidden @3xl:max-w-5xl @3xl:grid-cols-2 @3xl:rounded-2xl @3xl:border @3xl:border-border @3xl:bg-background">
+          <aside className="relative hidden min-h-[36rem] overflow-hidden bg-muted @3xl:block">
+            <Logo bare className="absolute -right-24 -top-28 h-auto w-[90%] text-primary" />
+            <div className="absolute inset-x-0 bottom-0 p-10">
+              <p className="text-4xl leading-[1.1] font-semibold tracking-tight text-foreground">
+                Your moments,
+                <br />
+                kept close.
+              </p>
+              <p className="mt-4 max-w-xs text-base leading-relaxed text-muted-foreground">
+                Upload your photos and videos, share what you love, and come back to them whenever you want.
+              </p>
+            </div>
+          </aside>
 
-      <aside className="relative z-10 hidden lg:flex lg:w-[46%] xl:w-1/2 flex-col justify-between p-12 xl:p-20">
-        <div className="flex items-center gap-3">
-          <Logo className="size-9 text-primary" />
-          <span className="text-xl font-semibold tracking-tight text-foreground">Memories</span>
-        </div>
-
-        <div className="max-w-md">
-          <h1 className="text-4xl xl:text-5xl font-bold leading-[1.1] tracking-tight text-foreground">
-            Your moments, kept close.
-          </h1>
-          <p className="mt-5 text-base leading-relaxed text-muted-foreground">
-            Upload your photos and videos, share what you love, and come back to them whenever you want.
-          </p>
-
-          <div className="mt-10 flex flex-wrap gap-3">
-            {features.map(({ icon: Icon, label }) => (
-              <div
-                key={label}
-                className="flex items-center gap-2.5 rounded-full border border-border/60 bg-card/40 px-4 py-2 backdrop-blur-sm"
-              >
-                <Icon className="h-4 w-4 shrink-0 text-primary" />
-                <span className="text-sm font-medium text-foreground">{label}</span>
-              </div>
-            ))}
+          <div className="flex flex-col justify-center px-1 @3xl:px-12 @3xl:py-12">
+            <Outlet />
           </div>
         </div>
-
-        <p className="text-sm text-muted-foreground/70">
-          © {new Date().getFullYear()} Memories
-        </p>
-      </aside>
-
-      <main className="relative z-10 flex flex-1 flex-col items-center justify-center px-5 py-10 sm:px-8">
-        <div className="lg:hidden mb-8 flex items-center gap-2.5">
-          <Logo className="size-8 text-primary" />
-          <span className="text-lg font-semibold tracking-tight text-foreground">Memories</span>
-        </div>
-        <div className="w-full max-w-[400px]">
-          <Outlet />
-        </div>
-      </main>
+      </div>
     </div>
   );
 };
