@@ -2,9 +2,6 @@ import { useState, useEffect, useRef } from 'react';
 import { data, redirect, useActionData, useLoaderData, useNavigation, useSearchParams, Link, type MetaFunction } from 'react-router';
 import { buildPageMeta } from '~/lib/seo';
 import { isCrossOriginForgery } from '~/lib/Security/requestOrigin';
-import { Button } from '~/components/ui/button';
-import { Input } from '~/components/ui/input';
-import { Card, CardContent, CardHeader } from '~/components/ui/card';
 import {
   getVerificationRecord,
   verifyCode,
@@ -20,7 +17,8 @@ import db from '~/lib/Database/supabase';
 import { isAuthenticated } from '~/lib/Security/Password';
 import { checkAuthRateLimit, resetAuthRateLimit } from '../fun/rateLimit.server';
 import { isValidVerificationCode, constantTimeDelay } from '../fun/validation';
-import { MailCheck, AlertCircle, CheckCircle2, ArrowLeft, RefreshCw } from 'lucide-react';
+import { Input } from '~/components/ui/input';
+import { AuthFooter, AuthHeading, AuthNotice, AuthSubmit, authLinkClass } from '../components/AuthForm';
 
 const MAX_CODE_ATTEMPTS = 5;
 
@@ -231,91 +229,61 @@ const Verify = () => {
   const maskedEmail = loaderData.email || "your email address";
 
   return (
-    <div className="w-full">
-      <Card className="border-0 bg-transparent shadow-none">
-        <CardHeader className="pb-1 pt-7 sm:pt-8 px-5 sm:px-8">
-          <div className="flex flex-col items-center gap-2">
-            <MailCheck className="h-8 w-8 text-primary" />
-            <div className="text-center">
-              <h1 className="text-xl font-semibold text-foreground">Check your email</h1>
-              <p className="mt-1 text-sm text-muted-foreground">
-                We sent a 6-digit code to <span className="font-medium text-foreground">{maskedEmail}</span>
-              </p>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="px-5 sm:px-8 pb-6 sm:pb-8 pt-4">
-          <form method="post" className="space-y-3.5">
-            {actionData && 'error' in actionData && (
-              <div className="flex items-start gap-2.5 rounded-lg bg-destructive/10 border border-destructive/20 px-3.5 py-3 text-sm text-destructive">
-                <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-                <span>{actionData.error}</span>
-              </div>
-            )}
-            {actionData && 'message' in actionData && (
-              <div className="flex items-start gap-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 px-3.5 py-3 text-sm text-emerald-600 dark:text-emerald-400">
-                <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />
-                <span>{actionData.message}</span>
-              </div>
-            )}
+    <>
+      <AuthHeading title="Check your email">
+        We sent a 6-digit code to <span className="font-medium break-words text-foreground">{maskedEmail}</span>.
+      </AuthHeading>
 
-            <div className="space-y-1.5">
-              <label htmlFor="code" className="text-sm font-medium text-foreground block text-center">
-                Verification code
-              </label>
-              <Input
-                id="code"
-                name="code"
-                type="text"
-                inputMode="numeric"
-                required
-                value={code}
-                onChange={handleCodeChange}
-                placeholder="000000"
-                maxLength={6}
-                className="w-full text-center text-2xl tracking-[0.4em] font-mono h-14"
-                autoComplete="one-time-code"
-                autoFocus
-              />
-            </div>
+      <form method="post" className="space-y-5">
+        {actionData && 'error' in actionData && <AuthNotice tone="error">{actionData.error}</AuthNotice>}
+        {actionData && 'message' in actionData && <AuthNotice tone="success">{actionData.message}</AuthNotice>}
 
-            <Button type="submit" className="w-full h-11 font-medium" disabled={isSubmitting || code.length !== 6}>
-              {isSubmitting ? (
-                <span className="flex items-center gap-2">
-                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                  Verifying...
-                </span>
-              ) : (
-                'Verify'
-              )}
-            </Button>
+        <div>
+          <label htmlFor="code" className="mb-2 block text-sm font-medium text-foreground">
+            Verification code
+          </label>
+          <Input
+            id="code"
+            name="code"
+            type="text"
+            inputMode="numeric"
+            required
+            value={code}
+            onChange={handleCodeChange}
+            maxLength={6}
+            className="h-14 w-full px-4 text-2xl font-medium tracking-[0.35em] tabular-nums md:text-2xl"
+            autoComplete="one-time-code"
+            autoFocus
+          />
+        </div>
 
-            <div className="text-center text-sm">
-              <button
-                type="button"
-                onClick={handleResend}
-                disabled={resendCooldown > 0 || isSubmitting}
-                className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-primary disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend code'}
-              </button>
-            </div>
-          </form>
+        <AuthSubmit pending={isSubmitting} pendingLabel="Checking your code" disabled={code.length !== 6}>
+          Verify
+        </AuthSubmit>
+      </form>
 
-          <form ref={resendFormRef} method="post" className="hidden">
-            <input type="hidden" name="actionType" value="resend" />
-          </form>
+      <form ref={resendFormRef} method="post" className="hidden">
+        <input type="hidden" name="actionType" value="resend" />
+      </form>
 
-          <div className="mt-5 pt-5 border-t border-border/60 text-center text-sm">
-            <Link to="/auth/login" className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-primary transition-colors">
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Back to sign in
-            </Link>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+      <p className="mt-5 text-sm text-muted-foreground">
+        Didn't get it?{' '}
+        <button
+          type="button"
+          onClick={handleResend}
+          disabled={resendCooldown > 0 || isSubmitting}
+          className={`${authLinkClass} tabular-nums disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline`}
+        >
+          {resendCooldown > 0 ? `Send again in ${resendCooldown}s` : 'Send a new code'}
+        </button>
+      </p>
+
+      <AuthFooter>
+        <Link to="/auth/login" className={authLinkClass}>
+          Back to sign in
+        </Link>
+      </AuthFooter>
+    </>
   );
 };
 
