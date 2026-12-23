@@ -8,15 +8,17 @@ import {
 import { formatTime } from "~/components/components/hlsplayer/controls/seek/functions/formatTime";
 import { cn } from "~/lib/utils";
 
-// The sections from the description as a row you can jump through, with the one
-// currently playing highlighted. Uses the same seek event as description links.
+// The video's sections as a row you can jump through, with the one currently
+// playing highlighted. Uses the same seek event as description links.
 export default function VideoSections({
   chapters,
+  byAI = false,
   fileId,
   videoRef,
   videoReady,
 }: {
   chapters: Chapter[];
+  byAI?: boolean;
   fileId: string;
   videoRef: RefObject<HTMLVideoElement | null>;
   videoReady: boolean;
@@ -37,14 +39,17 @@ export default function VideoSections({
   }, [chapters, videoRef, videoReady]);
 
   if (chapters.length === 0) return null;
+  const name = byAI ? "Key moments" : "Sections";
 
   return (
-    <section aria-label="Sections" className="mt-4 border-t border-border/60 pt-4">
+    <section aria-label={name} className="mt-4 border-t border-border/60 pt-4">
       <div className="mb-3 flex items-baseline justify-between gap-2">
-        <h3 className="text-base font-semibold text-foreground">Sections</h3>
-        <span className="text-xs text-muted-foreground">{chapters.length} sections</span>
+        <h3 className="text-base font-semibold text-foreground">{name}</h3>
+        <span className="text-xs text-muted-foreground">
+          {byAI ? "Picked by AI, may be off" : `${chapters.length} sections`}
+        </span>
       </div>
-      <Carousel label="Sections" itemWidth={208} gapClassName="gap-2">
+      <Carousel label={name} itemWidth={208} gapClassName="gap-2">
         {chapters.map((chapter, i) => (
           <CarouselItem key={chapter.start}>
             <button

@@ -198,6 +198,23 @@ func (s *scheduler) crowded() time.Duration {
 	return s.estimate(typicalInTokens, maxAnswerTokens, time.Now())
 }
 
+// spare is true while nobody waits, some key hasn't been used for a minute and
+// that key has more than half its day left.
+func (s *scheduler) spare() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	if len(s.line) > 0 {
+		return false
+	}
+	for _, k := range s.keys {
+		if k.wait(s.inPerMin, s.outPerMin, now) == 0 && k.day.level > k.day.size/2 {
+			return true
+		}
+	}
+	return false
+}
+
 // settle gives back what a request didn't use: unspent output, or all of it
 // when the request never ran.
 func (s *scheduler) settle(k *keyState, in, out float64) {

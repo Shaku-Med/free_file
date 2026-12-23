@@ -71,6 +71,8 @@ export interface FileType {
   /** Reel decks: the list a reel came from (trending, related, following, ...). */
   pool?: string | null;
   comments_enabled?: boolean;
+  /** AI key moments, set by the watch page loader only. */
+  key_moments?: { start: number; title: string }[];
   /** null/undefined = unlimited; 0 = no comments allowed; positive = max visible comments */
   comment_limit?: number | null;
   /** Caption tracks  may arrive as language code strings or {language,path} objects from the DB. */

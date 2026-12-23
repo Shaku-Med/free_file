@@ -87,12 +87,37 @@ export function parseChapters(
     chapters.push(chapter);
   }
 
-  if (chapters.length < MIN_CHAPTERS) return [];
-  for (let i = 0; i < chapters.length; i++) {
-    const end = i + 1 < chapters.length ? chapters[i + 1].start : duration;
-    if (end - chapters[i].start < MIN_CHAPTER_SECONDS) return [];
+  return longEnough(chapters, duration) ? chapters : [];
+}
+
+function longEnough(chapters: Chapter[], duration: number): boolean {
+  if (chapters.length < MIN_CHAPTERS) return false;
+  return chapters.every((chapter, i) => (chapters[i + 1]?.start ?? duration) - chapter.start >= MIN_CHAPTER_SECONDS);
+}
+
+/** Stored key moments held to the same rules as sections from a description. */
+export function readChapters(raw: unknown, duration: number): Chapter[] {
+  if (!Array.isArray(raw) || raw.length > MAX_CHAPTERS || !(duration > 0)) return [];
+  const chapters: Chapter[] = [];
+  for (const item of raw) {
+    const start = item?.start;
+    const title = typeof item?.title === 'string' ? item.title.trim() : '';
+    if (!Number.isInteger(start) || !title || title.length > MAX_TITLE) return [];
+    if (start >= duration) break;
+    chapters.push({ start, title });
   }
-  return chapters;
+  return chapters[0]?.start === 0 && longEnough(chapters, duration) ? chapters : [];
+}
+
+/** The uploader's own sections, or else the key moments the AI picked. */
+export function sectionsOf(
+  file: { file_description?: string | null; key_moments?: unknown } | null | undefined,
+  duration: number,
+): { chapters: Chapter[]; byAI: boolean } {
+  const own = parseChapters(file?.file_description, duration);
+  return own.length > 0
+    ? { chapters: own, byAI: false }
+    : { chapters: readChapters(file?.key_moments, duration), byAI: true };
 }
 
 /** Index of the chapter covering `time`, or -1. Chapters must be sorted. */

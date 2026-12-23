@@ -131,6 +131,9 @@ type retryable struct {
 // crowded is how long a new question would wait for a key.
 func (g *Groq) crowded() time.Duration { return g.sched.crowded() }
 
+// spare says whether background work can use a key without viewers noticing.
+func (g *Groq) spare() bool { return g.sched.spare() }
+
 func (g *Groq) Stream(ctx context.Context, req chatRequest, emit func(string) error) ([]toolCall, error) {
 	body := map[string]any{
 		"model":       g.model,

@@ -5,6 +5,7 @@ import db from "~/lib/Database/supabase";
 import { isValidFileId, isValidUUID, sanitizeString } from "~/lib/Security/inputValidation";
 import { invalidateFileByUniqueId } from "~/lib/Services/accessCache.server";
 import { normalizeCaptionEntries } from "~/lib/captions/vtt";
+import { keyMomentsEnabled, setKeyMomentsEnabled } from "~/lib/files/keyMoments";
 import { isSameOrigin } from "~/lib/Security/sameOrigin.server";
 import { rateLimiter } from "~/routes/Auth/fun/rateLimit.server";
 import {
@@ -109,7 +110,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       return toJson({ error: "Not found" }, 404);
     }
 
-    return toJson({ success: true, file: fileEditResponsePayload(row) }, 200);
+    const file = fileEditResponsePayload(row);
+    return toJson({ success: true, file: { ...file, key_moments_enabled: await keyMomentsEnabled(String(file.id)) } }, 200);
   } catch (e) {
     console.error("[api/files GET]", e);
     return toJson({ error: "Internal server error" }, 500);
@@ -140,7 +142,7 @@ export const action = async ({ request }: { request: Request }) => {
     }
 
     const body = await request.json();
-    const { fileId, title, description, isPublic, visibility, categories, tags, defaultThumbnail, commentsEnabled, commentLimit, markers, isMusic } = body || {};
+    const { fileId, title, description, isPublic, visibility, categories, tags, defaultThumbnail, commentsEnabled, commentLimit, markers, isMusic, keyMoments } = body || {};
 
     /**
      * Skip-intro / next-episode markers  owner-edited, baked into `metadata.markers` so
@@ -213,6 +215,10 @@ export const action = async ({ request }: { request: Request }) => {
 
     if (commentsEnabled !== undefined && typeof commentsEnabled !== "boolean") {
       return toJson({ error: "commentsEnabled must be boolean" }, 400);
+    }
+
+    if (keyMoments !== undefined && typeof keyMoments !== "boolean") {
+      return toJson({ error: "keyMoments must be boolean" }, 400);
     }
 
     if (defaultThumbnail !== undefined && typeof defaultThumbnail !== "string") {
@@ -345,7 +351,12 @@ export const action = async ({ request }: { request: Request }) => {
       updateData.metadata = nextMeta;
     }
 
+    if (typeof keyMoments === "boolean" && !(await setKeyMomentsEnabled(fileRow.id, keyMoments))) {
+      return toJson({ error: "Could not change key moments. Try again." }, 503);
+    }
+
     if (Object.keys(updateData).length === 0) {
+      if (typeof keyMoments === "boolean") return toJson({ success: true }, 200);
       return toJson({ error: "No changes provided" }, 400);
     }
 

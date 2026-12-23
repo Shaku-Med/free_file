@@ -1,6 +1,7 @@
 import { memo, useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { ownerVisibilityChoices, visibilityOf, type FileVisibility } from "~/lib/Security/visibility";
 import { SectionsHint } from "~/components/SectionsHint";
+import { OnOffButtons } from "./OnOffButtons";
 import HoverPreview from "./VideoCard/HoverPreview";
 
 /** Same three states as the upload modal and the studio list. */
@@ -324,6 +325,9 @@ const VideoCard = ({
   const [reviewMessage, setReviewMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [showReviewForm, setShowReviewForm] = useState(false);
   const [editCommentsEnabled, setEditCommentsEnabled] = useState(data.comments_enabled !== false);
+  // Null until the server says, and while it stays as loaded nothing is sent.
+  const [loadedKeyMoments, setLoadedKeyMoments] = useState<boolean | null>(null);
+  const [editKeyMoments, setEditKeyMoments] = useState(true);
   const [editCommentMax, setEditCommentMax] = useState(() => {
     const lim = data.comment_limit;
     return typeof lim === "number" && lim > 0 ? String(lim) : "";
@@ -450,6 +454,8 @@ const VideoCard = ({
         const tagList = f.tags;
         setEditTags(Array.isArray(tagList) ? tagList.filter((t): t is string => typeof t === "string") : []);
         setEditCommentsEnabled(f.comments_enabled !== false);
+        setLoadedKeyMoments(f.key_moments_enabled !== false);
+        setEditKeyMoments(f.key_moments_enabled !== false);
         const lim = f.comment_limit;
         setEditCommentMax(typeof lim === "number" && lim > 0 ? String(lim) : "");
         setEditCaptions(normalizeCaptionEntries(f.captions));
@@ -884,6 +890,7 @@ const VideoCard = ({
           tags: editTags,
           commentsEnabled: editCommentsEnabled,
           ...(editCommentsEnabled ? { commentLimit } : {}),
+          ...(loadedKeyMoments !== null && editKeyMoments !== loadedKeyMoments ? { keyMoments: editKeyMoments } : {}),
           ...(newDefaultThumbnail !== undefined ? { defaultThumbnail: newDefaultThumbnail } : {}),
           markers: markersPayload,
           ...(data.file_type?.startsWith("image/") ? {} : { isMusic: editIsMusic }),
@@ -1642,36 +1649,30 @@ const VideoCard = ({
               </p>
             </div>
           )}
+          {typeof data.file_type === "string" && !data.is_reel && /^video\/|mpegurl/i.test(data.file_type) && (
+            <div className="space-y-2">
+              <label className="text-xs font-medium text-muted-foreground">Key moments</label>
+              <OnOffButtons
+                label="Key moments"
+                value={editKeyMoments}
+                onChange={setEditKeyMoments}
+                disabled={isSaving || loadedKeyMoments === null}
+              />
+              <p className="text-[11px] leading-snug text-muted-foreground">
+                AI may mark a few parts of your video to jump to. Sections in your description replace them.
+              </p>
+            </div>
+          )}
           <div className="space-y-2">
             <label className="text-xs font-medium text-muted-foreground">Comments</label>
-            <div className="flex rounded-lg border border-border/50 overflow-hidden bg-muted/30">
-              <button
-                type="button"
-                onClick={() => setEditCommentsEnabled(true)}
-                disabled={isSaving}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-sm font-medium transition-all disabled:cursor-not-allowed ${
-                  editCommentsEnabled
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <MessageSquare className="w-3.5 h-3.5" />
-                On
-              </button>
-              <button
-                type="button"
-                onClick={() => setEditCommentsEnabled(false)}
-                disabled={isSaving}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-sm font-medium transition-all disabled:cursor-not-allowed ${
-                  !editCommentsEnabled
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <MessageSquareOff className="w-3.5 h-3.5" />
-                Off
-              </button>
-            </div>
+            <OnOffButtons
+              label="Comments"
+              value={editCommentsEnabled}
+              onChange={setEditCommentsEnabled}
+              disabled={isSaving}
+              onIcon={<MessageSquare className="w-3.5 h-3.5" />}
+              offIcon={<MessageSquareOff className="w-3.5 h-3.5" />}
+            />
             {editCommentsEnabled && (
               <div className="space-y-1">
                 <label className="text-[11px] text-muted-foreground">Max comments (optional)</label>

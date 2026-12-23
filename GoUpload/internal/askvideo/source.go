@@ -26,7 +26,7 @@ var errNotAvailable = errors.New("askvideo: not available")
 const (
 	rowReadCap     = 64 << 10
 	vttReadCap     = 2 << 20
-	gridReadCap    = 8 << 20
+	gridReadCap    = 16 << 20
 	gridMetaCap    = 64 << 10
 	cacheTTL       = 10 * time.Minute
 	cacheMaxVideos = 32
@@ -190,18 +190,24 @@ func (s *source) load(ctx context.Context, uniqueID string) (*video, error) {
 	}
 }
 
-func (s *source) read(ctx context.Context, uniqueID string) (*video, error) {
+// publicRow is the one way to a video's row: it refuses any video or uploader
+// that isn't open to everyone.
+func (s *source) publicRow(ctx context.Context, uniqueID string) (row fileRow, by owner, err error) {
 	var rows []fileRow
 	q := "unique_id=eq." + url.QueryEscape(uniqueID) + "&select=" + url.QueryEscape(rowSelect) + "&limit=2"
 	if err := s.rest(ctx, "files", q, &rows); err != nil {
-		return nil, err
+		return row, by, err
 	}
 	// Two rows with one unique id means something is off; don't guess which.
 	if len(rows) != 1 || rows[0].UniqueID != uniqueID || !askable(rows[0]) {
-		return nil, errNotAvailable
+		return row, by, errNotAvailable
 	}
-	row := rows[0]
-	owner, err := s.checkOwner(ctx, row.OwnerID)
+	by, err = s.checkOwner(ctx, rows[0].OwnerID)
+	return rows[0], by, err
+}
+
+func (s *source) read(ctx context.Context, uniqueID string) (*video, error) {
+	row, owner, err := s.publicRow(ctx, uniqueID)
 	if err != nil {
 		return nil, err
 	}
@@ -440,12 +446,22 @@ func captionEntries(raw json.RawMessage) []captionEntry {
 	return entries
 }
 
-func (s *source) frames(ctx context.Context, row fileRow) *frames {
+func (s *source) frames(ctx context.Context, row fileRow) (f *frames) {
+	s.withGrid(ctx, row, func(jpg []byte, cells []gridCell) {
+		f, _ = shrinkGrid(jpg, cells)
+	})
+	return f
+}
+
+// withGrid hands over a video's frame grid, when it has one, while holding a
+// slot: a long video's grid decodes to tens of megabytes, so only a couple may
+// be open at once.
+func (s *source) withGrid(ctx context.Context, row fileRow, use func(jpg []byte, cells []gridCell)) {
 	if deref(row.StorageBackend) != "r2" {
-		return nil
+		return
 	}
 	if b := deref(row.StorageBucket); b != "" && b != s.r2.Bucket() {
-		return nil
+		return
 	}
 	var key string
 	for _, p := range stringList(row.Thumbnails) {
@@ -455,28 +471,23 @@ func (s *source) frames(ctx context.Context, row fileRow) *frames {
 		}
 	}
 	if key == "" {
-		return nil
+		return
 	}
-	// A long video's grid decodes to tens of megabytes, so only a couple at once.
 	select {
 	case gridSlots <- struct{}{}:
 		defer func() { <-gridSlots }()
 	case <-ctx.Done():
-		return nil
+		return
 	}
 	jpg, err := s.r2.GetObject(ctx, key, gridReadCap)
 	if err != nil {
-		return nil
+		return
 	}
 	var cells []gridCell
 	if meta, err := s.r2.GetObject(ctx, strings.TrimSuffix(key, ".jpg")+".json", gridMetaCap); err == nil {
 		cells = gridCells(meta)
 	}
-	f, err := shrinkGrid(jpg, cells)
-	if err != nil {
-		return nil
-	}
-	return f
+	use(jpg, cells)
 }
 
 func (s *source) song(ctx context.Context, row fileRow) *song {
@@ -505,9 +516,8 @@ func (s *source) likes(ctx context.Context, row fileRow) (likes, dislikes int64)
 	if !fileIDPattern.MatchString(row.ID) {
 		return 0, 0
 	}
-	body, _ := json.Marshal(map[string]any{"p_file_id": row.ID, "p_user_id": nil})
 	var raw json.RawMessage
-	if s.do(ctx, http.MethodPost, "/rest/v1/rpc/get_file_interactions", body, &raw) != nil {
+	if s.call(ctx, "get_file_interactions", map[string]any{"p_file_id": row.ID, "p_user_id": nil}, &raw) != nil {
 		return 0, 0
 	}
 	var list []json.RawMessage

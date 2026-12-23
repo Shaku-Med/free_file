@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useState, useRef, useMemo } fr
 import RelatedVideos from "./components/RelatedVideos";
 import SeriesEpisodesSection from "./components/SeriesEpisodesSection";
 import VideoSections from "./components/VideoSections";
-import { parseChapters } from "~/components/components/hlsplayer/controls/seek/functions/parseChapters";
+import { sectionsOf, type Chapter } from "~/components/components/hlsplayer/controls/seek/functions/parseChapters";
 import ImageWatchCarousel from "./components/ImageWatchCarousel";
 import { Carousel, CarouselItem } from "~/components/Carousel/Carousel";
 import SeriesSignInGate from "./components/SeriesSignInGate";
@@ -60,6 +60,7 @@ import { useWatchSurfaceVideoRef } from "~/lib/Context/WatchSurfaceVideoRefConte
 import { formatTimeAgo } from "~/lib/formatTimeAgo";
 import { computeGuestPreviewSeconds } from "~/lib/guestPreviewLimit";
 import { sanitizeFileForPublicViewer } from "~/lib/files/sanitizeFileForViewer";
+import { loadKeyMoments } from "~/lib/files/keyMoments";
 import { personalizationService } from "~/lib/Services/PersonalizationService";
 
 import type { DynamicCachePayload, FreshForBlend, DynamicDeferredDetails } from "./types";
@@ -118,9 +119,10 @@ export const loader = async ({ request, params }: { request: Request, params: { 
     // check's cached context: only isAuthenticated enforces the User-Agent
     // session bind. A denied file just wastes the identity query, which is
     // fine — the 403 below still returns before `user` is ever read.
-    const [accessControl, user] = await Promise.all([
+    const [accessControl, user, keyMoments] = await Promise.all([
       checkFileAccess(request, file),
       isAuthenticated(request, ['id']),
+      loadKeyMoments(file),
     ]);
 
     if (!accessControl.allowed) {
@@ -177,6 +179,7 @@ export const loader = async ({ request, params }: { request: Request, params: { 
       file as unknown as Record<string, unknown>,
       userId
     ) as typeof file;
+    if (keyMoments.length > 0) fileForClient.key_moments = keyMoments;
 
     // Playback URL is NOT minted here. It would land in the HTML / loader
     // JSON where view-source / scrapers could harvest it. The client
@@ -226,6 +229,8 @@ interface DynamicPageProps {
 // the page text, where the glow sat before it could stick.
 const MOBILE_STICKY_PLAYER =
   "max-lg:portrait:sticky max-lg:portrait:top-[var(--app-top-nav-h,0px)] max-lg:portrait:-z-10";
+
+const NO_SECTIONS: Chapter[] = [];
 
 const DynamicPage = ({ is_modal }: DynamicPageProps) => {
   const params = useParams();
@@ -1673,8 +1678,8 @@ const DynamicPage = ({ is_modal }: DynamicPageProps) => {
   const description = file_data.file_description?.trim() ?? "";
   const fileDuration = typeof file_data.duration === "number" ? file_data.duration : 0;
   const sections = useMemo(
-    () => (file_data.is_reel ? [] : parseChapters(description, fileDuration)),
-    [description, fileDuration, file_data.is_reel],
+    () => (file_data.is_reel ? null : sectionsOf(file_data, fileDuration)),
+    [file_data, fileDuration],
   );
   // Hover tint for the collapsed description card: the FILE's dominant
   // color crushed onto the theme surface (YouTube's trick). color-mix keeps
@@ -1851,7 +1856,8 @@ const DynamicPage = ({ is_modal }: DynamicPageProps) => {
 
           {/* Always visible, not behind ...more: sections are how people skip around a course. */}
           <VideoSections
-            chapters={sections}
+            chapters={sections?.chapters ?? NO_SECTIONS}
+            byAI={sections?.byAI}
             fileId={file_data.id}
             videoRef={watchVideoRef}
             videoReady={videoRefReady}
