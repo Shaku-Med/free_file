@@ -316,7 +316,7 @@ export function GlobalAnchoredHLSPlayer() {
             ? "rounded-none"
             : committedResolved.kind === "mini"
               ? "rounded-t-xl"
-              : "rounded-lg",
+              : "rounded-xl",
       )}
       style={{
         position: "fixed",

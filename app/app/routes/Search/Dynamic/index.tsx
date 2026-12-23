@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import EmptyState from "~/components/EmptyState";
-import { data, useLoaderData, Link } from "react-router";
+import { Chip } from "~/components/FeedChipBar";
+import { data, useLoaderData, useNavigate, Link } from "react-router";
 import { User, Layers, Clapperboard , SearchX} from "lucide-react";
 
 import { useFileContext } from "~/lib/Context/Context";
@@ -245,6 +246,7 @@ function SkeletonCard() {
 
 const Search = () => {
   const loaderData = useLoaderData<typeof loader>();
+  const navigate = useNavigate();
   const { userActions: globalUserActions, userId } = useFileContext();
 
   const initialTerm = useMemo(() => {
@@ -425,6 +427,16 @@ const Search = () => {
 
   return (
     <div className="mx-auto w-full max-w-5xl">
+      {activeTerm && (
+        <div className="mb-3 flex gap-3 py-3">
+          <Chip active={false} onClick={() => navigate("/ask", { state: { ask: activeTerm } })}>
+            Ask
+          </Chip>
+          <Chip active onClick={() => {}}>
+            All
+          </Chip>
+        </div>
+      )}
       <div className="space-y-8">
         {activeTerm ? (
           files.length > 0 || searchUsers.length > 0 || seriesRoots.length > 0 ? (

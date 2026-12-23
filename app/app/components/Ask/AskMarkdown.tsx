@@ -193,11 +193,14 @@ function heal(text: string): string {
 }
 
 interface Ctx {
-  fileId: string;
+  /** The video m:ss times jump in. Without one they stay plain text. */
+  fileId?: string;
   duration?: number;
 }
 
 function withTimes(text: string, ctx: Ctx, key: string): ReactNode[] {
+  const { fileId } = ctx;
+  if (!fileId) return [text];
   const nodes: ReactNode[] = [];
   let last = 0;
   for (const m of text.matchAll(createTimestampRegex())) {
@@ -209,7 +212,7 @@ function withTimes(text: string, ctx: Ctx, key: string): ReactNode[] {
       <button
         key={`${key}-t${index}`}
         type="button"
-        onClick={() => dispatchSeekTo({ seconds, fileId: ctx.fileId })}
+        onClick={() => dispatchSeekTo({ seconds, fileId })}
         className="rounded-sm font-medium tabular-nums text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={`Jump to ${m[0]}`}
       >
@@ -389,7 +392,8 @@ function renderBlocks(blocks: Block[], ctx: Ctx, key: string, tail?: ReactNode, 
             {end}
           </>
         );
-        return b.level <= 2 ? (
+        if (b.level === 1) return <h2 key={k} className={cls}>{content}</h2>;
+        return b.level === 2 ? (
           <h3 key={k} className={cls}>{content}</h3>
         ) : (
           <h4 key={k} className={cls}>{content}</h4>
@@ -474,7 +478,7 @@ function renderBlocks(blocks: Block[], ctx: Ctx, key: string, tail?: ReactNode, 
 
 interface AskMarkdownProps {
   text: string;
-  fileId: string;
+  fileId?: string;
   duration?: number;
   /** True while the answer is still arriving. */
   streaming?: boolean;

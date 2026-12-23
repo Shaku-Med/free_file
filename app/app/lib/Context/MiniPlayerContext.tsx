@@ -38,7 +38,7 @@ export interface ExpandPlaybackState {
 
 const STATIC_TOP_SEGMENTS = new Set([
   'privacy', 'terms', 'api', 'saved', 'library', 'download', 'tag', 'search', 'features', 'auth',
-  'logout', 'settings', 'notifications', 'profile', 'reel', 'pip', 'subscriptions',
+  'logout', 'settings', 'notifications', 'profile', 'reel', 'pip', 'subscriptions', 'ask',
 ]);
 
 export function isDynamicVideoPath(pathname: string): boolean {
