@@ -11,6 +11,8 @@ import WaveformCanvas, {
   getCachedPeaks,
   isPeaksMissing,
 } from './WaveformCanvas';
+import HeatCurve, { HEAT_CURVE_HEIGHT, isNearPeak } from './HeatCurve';
+import { useMostReplayed } from '../../hooks/useMostReplayed';
 import { cn } from '~/lib/utils';
 
 function BufferSegments({ ranges, duration, className }: {
@@ -166,6 +168,7 @@ function ThinSeekTrack({
   waveformUrl,
   trackWidth,
   waveThumb,
+  heatOverlay,
   onWaveformError,
   onPointerDown,
   onPointerMove,
@@ -198,6 +201,8 @@ function ThinSeekTrack({
   trackWidth: number;
   /** 'ride' puts the handle on the waveform, 'bottom' pins it to the rail. */
   waveThumb: 'ride' | 'bottom';
+  /** Most-replayed curve, drawn on top of the rail or waveform. */
+  heatOverlay: React.ReactNode;
   onWaveformError: () => void;
   onPointerDown: (e: React.PointerEvent) => void;
   onPointerMove: (e: React.PointerEvent) => void;
@@ -336,6 +341,7 @@ function ThinSeekTrack({
                 : 'h-[var(--hls-ctrl-seek-track,3px)]',
           )}
         >
+          {heatOverlay}
           {rail}
         </div>
       </div>
@@ -363,6 +369,7 @@ function ThinSeekTrack({
         onPointerCancel={onPointerCancel}
         onBlur={onMouseLeave}
       >
+        {heatOverlay}
         {isJson ? (
           <>
             <div className="pointer-events-none absolute inset-0" style={waveMask}>
@@ -517,6 +524,7 @@ function ThinSeekTrack({
             : 'h-1 transition-[height] duration-150 group-hover/seek:h-2',
         )}
       >
+        {heatOverlay}
         {rail}
       </div>
     </div>
@@ -559,6 +567,7 @@ export default function SeekBar({
     endInteraction,
     isReel,
     file,
+    authPlaybackFeatures,
   } = usePlayerContext();
   const { playerSettings } = useFileContext();
   const trackRef = useRef<HTMLDivElement>(null);
@@ -574,6 +583,13 @@ export default function SeekBar({
     hoverTime != null && chapters.length > 0
       ? chapters[activeChapterIndex(chapters, hoverTime)]?.title ?? null
       : null;
+  // Guests play a shortened preview, so the full video's curve would not line up.
+  const heat = useMostReplayed(
+    file?.id,
+    state.duration,
+    authPlaybackFeatures && hoverTime !== null && !isReel && !miniLine && !disablePreview,
+  );
+  const hoverCaption = isNearPeak(heat, hoverTime, state.duration) ? 'Most replayed' : hoverChapterTitle;
   const [trackWidth, setTrackWidth] = useState(0);
   // Two separate error flags  the JSON path failing should not poison
   // the PNG fallback attempt, and vice versa.
@@ -719,6 +735,9 @@ export default function SeekBar({
   }, [waveformUrl, mobileStyle]);
 
   const showWaveform = Boolean(waveformUrl);
+  const heatOverlay = heat && <HeatCurve curve={heat.curve} visible={hoverTime !== null} />;
+  // Lifts the scrub preview clear of the curve. The phone hit area already covers half of it.
+  const lift = previewLift ?? (heat ? (mobileStyle ? HEAT_CURVE_HEIGHT / 2 : HEAT_CURVE_HEIGHT) : undefined);
 
   const handleInsetPx = 8;
   const { barRef, handleRef } = useVideoProgress(videoRef, handleInsetPx, scaledStyle || mobileStyle);
@@ -852,19 +871,19 @@ export default function SeekBar({
           time={hoverTime}
           parentWidth={trackWidth}
           cursorX={hoverX}
-          caption={hoverChapterTitle ?? undefined}
+          caption={hoverCaption ?? undefined}
           tight={mobileStyle}
           flushBottom={flushBottom}
           flushTop={flushTop}
-          lift={previewLift}
+          lift={lift}
         />
       )}
-      {hoverTime !== null && !disablePreview && hoverChapterTitle && !(spriteMeta && spriteUrl) && (
+      {hoverTime !== null && !disablePreview && hoverCaption && !(spriteMeta && spriteUrl) && (
         <div
           className="pointer-events-none absolute left-0 right-0 z-20 flex justify-center"
           style={
-            previewLift != null
-              ? { bottom: '100%', marginBottom: previewLift }
+            lift != null
+              ? { bottom: '100%', marginBottom: lift }
               : mobileStyle
                 ? {
                     bottom: flushBottom
@@ -875,7 +894,7 @@ export default function SeekBar({
           }
         >
           <span className="flex max-w-[70%] justify-center">
-            <SectionTimeLabel caption={hoverChapterTitle} time={hoverTime} compact={mobileStyle} />
+            <SectionTimeLabel caption={hoverCaption} time={hoverTime} compact={mobileStyle} />
           </span>
         </div>
       )}
@@ -898,6 +917,7 @@ export default function SeekBar({
         waveformUrl={showWaveform ? (waveformUrl ?? undefined) : undefined}
         waveThumb={playerSettings?.seekWaveThumb === 'bottom' ? 'bottom' : 'ride'}
         trackWidth={trackWidth}
+        heatOverlay={heatOverlay}
         onWaveformError={handleWaveformError}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}

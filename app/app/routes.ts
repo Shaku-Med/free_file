@@ -133,6 +133,7 @@ export default [
         route(`ask`, 'routes/Api/ask/index.tsx'),
         route(`ask/search`, 'routes/Api/ask/search.tsx'),
         route(`views/watch-time`, 'routes/Api/views/watch-time.tsx'),
+        route(`views/most-replayed`, 'routes/Api/views/most-replayed.tsx'),
         route(`saves`, 'routes/Api/saves/index.tsx'),
         route(`feed-signals`, 'routes/Api/feed-signals/index.tsx'),
         route(`watch-signals`, 'routes/Api/watch-signals/index.tsx'),

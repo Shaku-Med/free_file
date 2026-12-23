@@ -1,7 +1,7 @@
 import db from '~/lib/Database/supabase';
 import { isAuthenticated } from '~/lib/Security/Password';
 import { recordListenTaste } from '~/lib/Services/taste.server';
-import { checkWatchTimeRateLimit } from '~/routes/Api/fun/personalizationRateLimit';
+import { checkPlaybackHeatWriteRateLimit, checkWatchTimeRateLimit } from '~/routes/Api/fun/personalizationRateLimit';
 import {
   consumeWatchPlaybackToken,
   mintWatchPlaybackToken,
@@ -30,6 +30,8 @@ interface WatchTimeBody {
    * opening a second, softer way to write playback data.
    */
   heat?: unknown;
+  /** Same shape, only the samples that were a repeat of something already watched. */
+  replayed?: unknown;
 }
 
 /** Mirrors playback_heat_buckets() in SQL. */
@@ -120,10 +122,12 @@ export const action = async ({ request }: { request: Request }) => {
     // Best effort and deliberately after the watch-time write: a bad heat
     // payload must never cost the user their watch time or their next token.
     const heat = parseHeat(body.heat);
-    if (heat) {
+    if (heat && (await checkPlaybackHeatWriteRateLimit(user.id, fileId)).allowed) {
       const { error: heatErr } = await db.rpc('record_playback_heat', {
         p_file_id: fileId,
         p_buckets: heat,
+        p_replays: parseHeat(body.replayed) ?? [],
+        p_viewer_id: user.id,
       });
       if (heatErr) console.warn('record_playback_heat:', heatErr.message ?? heatErr);
     }
