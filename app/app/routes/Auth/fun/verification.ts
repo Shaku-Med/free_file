@@ -12,11 +12,31 @@ import { getCookie } from '~/lib/Security/Token';
 // login-needs-verify / reset request).
 const VERIFY_CTX_COOKIE = 'verify_ctx';
 const VERIFY_CTX_TTL_SEC = 30 * 60;
+
+// The reset token stays out of the URL and the page, so it can't end up in
+// browser history, server logs or view source.
+const RESET_TOKEN_COOKIE = 'reset_token';
+const RESET_TOKEN_PATH = '/auth/reset';
+const RESET_TOKEN_TTL_SEC = 15 * 60;
+
+// The last key only signs; every key before it encrypts. With a single key the
+// contents stay readable to whoever holds the token.
+const VERIFY_CTX_KEYS = ['authorization_key', 'temp_token'];
+const RESET_TOKEN_KEYS = ['authorization_key', 'password'];
+
+function appendAuthCookie(headers: Headers, name: string, value: string, path: string, maxAgeSec: number): void {
+  const secure = process.env.NODE_ENV === 'production' ? ' Secure;' : '';
+  headers.append(
+    'Set-Cookie',
+    `${name}=${value}; Path=${path}; Max-Age=${maxAgeSec}; HttpOnly;${secure} SameSite=Lax`,
+  );
+}
+
 export type VerifyFlow = 'signup' | 'reset';
 
 export async function issueVerifyContext(userId: string, type: VerifyFlow): Promise<string | null> {
   if (!userId) return null;
-  const keys = await getAllKeys(['temp_token']);
+  const keys = await getAllKeys(VERIFY_CTX_KEYS);
   if (!keys) return null;
   return EncryptCombine({ userId, type, ctx: 'verify' }, keys, {
     expiresIn: VERIFY_CTX_TTL_SEC,
@@ -29,7 +49,7 @@ export async function readVerifyContext(
 ): Promise<{ userId: string; type: VerifyFlow } | null> {
   const token = getCookie(VERIFY_CTX_COOKIE, request.headers);
   if (!token) return null;
-  const keys = await getAllKeys(['temp_token']);
+  const keys = await getAllKeys(VERIFY_CTX_KEYS);
   if (!keys) return null;
   const decoded = await DecryptCombine(token, keys, { algorithm: 'HS512' });
   if (!decoded || typeof decoded !== 'object') return null;
@@ -38,21 +58,17 @@ export async function readVerifyContext(
   return { userId: String(decoded.userId), type: decoded.type };
 }
 
-export function appendVerifyContextCookie(headers: Headers, token: string): void {
-  const secure = process.env.NODE_ENV === 'production' ? 'Secure' : '';
-  headers.append(
-    'Set-Cookie',
-    `${VERIFY_CTX_COOKIE}=${token}; Path=/; Max-Age=${VERIFY_CTX_TTL_SEC}; HttpOnly; ${secure}; SameSite=Lax`
-  );
-}
+export const appendVerifyContextCookie = (headers: Headers, token: string): void =>
+  appendAuthCookie(headers, VERIFY_CTX_COOKIE, token, '/', VERIFY_CTX_TTL_SEC);
 
-export function clearVerifyContextCookie(headers: Headers): void {
-  const secure = process.env.NODE_ENV === 'production' ? 'Secure' : '';
-  headers.append(
-    'Set-Cookie',
-    `${VERIFY_CTX_COOKIE}=; Path=/; Max-Age=0; HttpOnly; ${secure}; SameSite=Lax`
-  );
-}
+export const clearVerifyContextCookie = (headers: Headers): void =>
+  appendAuthCookie(headers, VERIFY_CTX_COOKIE, '', '/', 0);
+
+export const appendResetTokenCookie = (headers: Headers, token: string): void =>
+  appendAuthCookie(headers, RESET_TOKEN_COOKIE, token, RESET_TOKEN_PATH, RESET_TOKEN_TTL_SEC);
+
+export const clearResetTokenCookie = (headers: Headers): void =>
+  appendAuthCookie(headers, RESET_TOKEN_COOKIE, '', RESET_TOKEN_PATH, 0);
 
 export const generateVerificationCode = (): string => {
   return crypto.randomInt(100000, 999999).toString();
@@ -263,14 +279,13 @@ export const generateResetToken = async (userId: string, headers: Headers): Prom
       type: 'password_reset'
     };
 
-    const keys = await getAllKeys(['password']);
+    const keys = await getAllKeys(RESET_TOKEN_KEYS);
     if (!keys) {
       return null;
     }
 
-    const expiresIn = 15 * 60;
     const token = await EncryptCombine(tokenData, keys, {
-      expiresIn,
+      expiresIn: RESET_TOKEN_TTL_SEC,
       algorithm: 'HS512'
     });
 
@@ -282,8 +297,7 @@ export const generateResetToken = async (userId: string, headers: Headers): Prom
 
     if (!db) return null;
 
-    const expiresAt = new Date();
-    expiresAt.setMinutes(expiresAt.getMinutes() + 15);
+    const expiresAt = new Date(Date.now() + RESET_TOKEN_TTL_SEC * 1000);
 
     const combinedHash = `${tokenHash}:${deviceFingerprintHash}`;
 
@@ -328,11 +342,14 @@ export const generateResetToken = async (userId: string, headers: Headers): Prom
   }
 };
 
-export const validateResetToken = async (token: string, headers: Headers): Promise<{ userId: string; email: string } | null> => {
+export type ResetToken = { userId: string; email: string; tokenHash: string };
+
+export const validateResetToken = async (headers: Headers): Promise<ResetToken | null> => {
   try {
+    const token = getCookie(RESET_TOKEN_COOKIE, headers);
     if (!token) return null;
 
-    const keys = await getAllKeys(['password']);
+    const keys = await getAllKeys(RESET_TOKEN_KEYS);
     if (!keys) {
       return null;
     }
@@ -376,7 +393,8 @@ export const validateResetToken = async (token: string, headers: Headers): Promi
 
     // Constant-time compare of the FULL token digest. (Previously a bcrypt
     // compare that only covered the first 72 bytes of the JWT.)
-    if (!timingSafeHexEqual(sha256Hex(token), storedTokenHash)) {
+    const tokenHash = sha256Hex(token);
+    if (!timingSafeHexEqual(tokenHash, storedTokenHash)) {
       return null;
     }
 
@@ -432,7 +450,8 @@ export const validateResetToken = async (token: string, headers: Headers): Promi
 
     return {
       userId: decrypted.userId,
-      email: decrypted.email
+      email: decrypted.email,
+      tokenHash
     };
   } catch (error) {
     console.error('Error validating reset token:', error);
@@ -440,24 +459,18 @@ export const validateResetToken = async (token: string, headers: Headers): Promi
   }
 };
 
-export const markResetTokenAsUsed = async (userId: string): Promise<boolean> => {
-  try {
-    if (!db) return false;
-
-    const { error } = await db
-      .from('verification')
-      .delete()
-      .eq('user_id', userId);
-
-    if (error) {
-      console.error('Error marking reset token as used:', error);
-      return false;
-    }
-
-    return true;
-  } catch (error) {
-    console.error('Error marking reset token as used:', error);
+/** Uses the token up. The delete only matches once, so of two requests sent together one gets false. */
+export const claimResetToken = async ({ userId, tokenHash }: ResetToken): Promise<boolean> => {
+  if (!db) return false;
+  const { data, error } = await db
+    .from('verification')
+    .delete()
+    .eq('user_id', userId)
+    .like('code_hash', `${tokenHash}:%`)
+    .select('user_id');
+  if (error) {
+    console.error('Error claiming reset token:', error);
     return false;
   }
+  return data.length === 1;
 };
-

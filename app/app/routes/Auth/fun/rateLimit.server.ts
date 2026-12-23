@@ -116,6 +116,7 @@ export const RATE_LIMITS = {
   // Per-IP reset cap for the same reason (per-identifier limit alone lets one
   // host spray reset emails across many accounts).
   reset_ip: { maxRequests: 10, windowMs: 60 * 60 * 1000, blockDurationMs: 60 * 60 * 1000 },
+  reset_confirm: { maxRequests: 15, windowMs: 15 * 60 * 1000, blockDurationMs: 15 * 60 * 1000 }, // per IP, room for a few weak or mistyped passwords
   verify: { maxRequests: 10, windowMs: 15 * 60 * 1000, blockDurationMs: 30 * 60 * 1000 }, // 10 attempts per 15 min, 30 min block
   resend: { maxRequests: 3, windowMs: 60 * 60 * 1000, blockDurationMs: 60 * 60 * 1000 }, // 3 resends per hour, 1 hour block
 } as const;

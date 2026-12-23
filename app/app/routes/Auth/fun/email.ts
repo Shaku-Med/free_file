@@ -1,3 +1,4 @@
+import { escapeHtml } from '~/lib/Security/escapeHtml';
 import { getClientIP } from '~/lib/Security/unsharedkeyEncryption/Combined/Verification/GetIp';
 
 interface EmailOptions {
@@ -128,15 +129,15 @@ export const sendPasswordResetNotification = async (
                 </tr>
                 <tr style="border-bottom: 1px solid #e5e7eb;">
                   <td style="padding: 8px 0; font-weight: 600; color: #6b7280;">IP Address:</td>
-                  <td style="padding: 8px 0; color: #1f2937; font-family: monospace;">${ip}</td>
+                  <td style="padding: 8px 0; color: #1f2937; font-family: monospace;">${escapeHtml(ip)}</td>
                 </tr>
                 <tr style="border-bottom: 1px solid #e5e7eb;">
                   <td style="padding: 8px 0; font-weight: 600; color: #6b7280;">Platform:</td>
-                  <td style="padding: 8px 0; color: #1f2937;">${platform}</td>
+                  <td style="padding: 8px 0; color: #1f2937;">${escapeHtml(platform)}</td>
                 </tr>
                 <tr>
                   <td style="padding: 8px 0; font-weight: 600; color: #6b7280;">User Agent:</td>
-                  <td style="padding: 8px 0; color: #1f2937; font-size: 12px; word-break: break-all;">${userAgent}</td>
+                  <td style="padding: 8px 0; color: #1f2937; font-size: 12px; word-break: break-all;">${escapeHtml(userAgent)}</td>
                 </tr>
               </table>
             </div>
