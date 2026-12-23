@@ -4,7 +4,7 @@ import { useFileContext } from '~/lib/Context/Context';
 import type { BufferedRange } from '../../PlayerContext';
 import ThumbnailPreview, { SectionTimeLabel } from './ThumbnailPreview';
 import { formatTime } from './functions/formatTime';
-import { parseChapters, activeChapterIndex, type Chapter } from './functions/parseChapters';
+import { sectionsOf, activeChapterIndex, type Chapter } from './functions/parseChapters';
 import WaveformCanvas, {
   isWaveformJson,
   fetchPeaks,
@@ -574,10 +574,10 @@ export default function SeekBar({
   const [isDragging, setIsDragging] = useState(false);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const [hoverX, setHoverX] = useState(0);
-  // Chapters parsed from the description (0:00-style lines). Reels never have them.
+  // Sections from the description (0:00-style lines), or AI key moments. Reels never have them.
   const chapters = useMemo(
-    () => (isReel ? [] : parseChapters(file?.file_description, state.duration)),
-    [isReel, file?.file_description, state.duration],
+    () => (isReel ? [] : sectionsOf(file, state.duration).chapters),
+    [isReel, file?.file_description, file?.key_moments, state.duration],
   );
   const hoverChapterTitle =
     hoverTime != null && chapters.length > 0

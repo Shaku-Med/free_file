@@ -177,6 +177,13 @@ func (p *Pool) runWorker(idx int) {
 	}
 }
 
+func (p *Pool) hasRoom(snap sysload.Snapshot) bool {
+	return snap.CPUPercent <= p.cfg.CPULow && snap.MemPercent < p.cfg.MemHigh-10
+}
+
+// Busy tells background work outside the pool to wait.
+func (p *Pool) Busy() bool { return !p.hasRoom(p.monitor.Snapshot()) }
+
 // runController watches CPU + memory pressure and steers activeTarget within
 // [MinWorkers, MaxWorkers]. Adjustments are throttled by Cooldown so a brief
 // spike doesn't ping-pong the pool size.
@@ -202,9 +209,7 @@ func (p *Pool) runController() {
 			next = current - 1
 		} else if snap.CPUPercent >= p.cfg.CPUHigh && current > minW {
 			next = current - 1
-		} else if snap.CPUPercent <= p.cfg.CPULow &&
-			snap.MemPercent < p.cfg.MemHigh-10 &&
-			current < maxW {
+		} else if p.hasRoom(snap) && current < maxW {
 			next = current + 1
 		}
 		if next != current {

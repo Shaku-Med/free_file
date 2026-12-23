@@ -7,8 +7,12 @@ import type { AskVideo } from './types';
 /** As many as GoUpload accepts. */
 const MAX_VIDEOS = 12;
 const MAX_KEYWORDS = 6;
+/** As many as GoUpload's caption search accepts. */
+const MAX_SPOKEN_FOUND = 24;
+/** What stays on the list from earlier answers when the question isn't clearly about them. */
+const KEEP_SHOWN = 4;
 const SPEECH_TIMEOUT_MS = 3000;
-const UNIQUE_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+export const UNIQUE_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const CARD_COLUMNS =
   'id, unique_id, created_at, filename, file_type, is_adult, owner_id, is_public, file_title, file_description, view_count, ' +
   'is_reel, is_series_main, is_files_series_item, duration, metadata, default_thumbnail, preview_endpoint, thumbnails';
@@ -25,6 +29,9 @@ const ASKING = new Set(
 );
 /** True of nearly everything here, so only searched for when nothing else is left. */
 const COMMON = new Set('clip clips media memories movie movies music photo photos picture pictures post posts reel reels short shorts song songs video videos upload uploads'.split(' '));
+
+/** Points back at the last answer, like "why those?". Only decides what is listed first. */
+const POINTS_BACK = /\b(them|they|their|those|these|this|that|it|its|ones?|both|others?|your|did you|you (already|just|said))\b/i;
 
 /** What to look for in a question, most telling words first come. */
 export function keywords(text: string): string[] {
@@ -138,25 +145,32 @@ async function loadPublic(ids: string[]): Promise<Row[]> {
 /**
  * Runs the site's own search for a question. The whole sentence finds videos by
  * meaning, the keywords find them by name and the captions by what is said; the
- * lists are dealt together. previous is the question before, for follow ups
- * like "any newer ones?".
+ * lists are dealt together. previous is the question before and shown the videos
+ * already on screen, for follow ups like "any newer ones?" and "why those?".
  */
-export async function findVideos(question: string, previous?: string): Promise<Found[]> {
+export async function findVideos(question: string, previous?: string, shown: string[] = []): Promise<Found[]> {
   let words = keywords(question);
-  if (previous && words.length < 3) words = [...new Set([...words, ...keywords(previous)])].slice(0, MAX_KEYWORDS);
+  const pointsBack = words.length < 3 || POINTS_BACK.test(question);
+  if (previous && pointsBack) words = [...new Set([...words, ...keywords(previous)])].slice(0, MAX_KEYWORDS);
   const sentence = oneLine(question).slice(0, 200);
-  const [byName, byMeaning] = await Promise.all([run(words.join(' or ')), run(sentence)]);
-  const known = new Set([...byName, ...byMeaning].map((row) => String(row.unique_id)));
-  const said = await searchSpeech(sentence, words, [...known]);
+  const [byName, byMeaning, onScreen] = await Promise.all([run(words.join(' or ')), run(sentence), loadPublic(shown)]);
+  const known = new Set([...onScreen, ...byName, ...byMeaning].map((row) => String(row.unique_id)));
+  const said = await searchSpeech(sentence, words, [...known].slice(0, MAX_SPOKEN_FOUND));
   const bySpeech = await loadPublic([...said.keys()].filter((id) => !known.has(id)));
 
   const rows = new Map<string, Row>();
-  for (let i = 0; i < Math.max(byName.length, byMeaning.length, bySpeech.length); i++) {
-    for (const row of [byName[i], bySpeech[i], byMeaning[i]]) {
-      // The search already keeps these out; an answer shown to anyone checks again.
-      if (row?.unique_id && row.is_public === true && row.is_adult === false) rows.set(String(row.unique_id), row);
+  const add = (row?: Row) => {
+    // The search already keeps these out; an answer shown to anyone checks again.
+    if (row?.unique_id && row.is_public === true && row.is_adult === false && !rows.has(String(row.unique_id))) {
+      rows.set(String(row.unique_id), row);
     }
+  };
+  if (pointsBack) onScreen.forEach(add);
+  for (let i = 0; i < Math.max(byName.length, byMeaning.length, bySpeech.length); i++) {
+    [byName[i], bySpeech[i], byMeaning[i]].forEach(add);
   }
+  const last = new Set(pointsBack ? [] : onScreen.slice(0, KEEP_SHOWN).map((row) => row.unique_id));
+  onScreen.forEach(add);
   const { files } = await withoutRestrictedOwners({
     files: [...rows.values()],
     series: [],
@@ -165,5 +179,7 @@ export async function findVideos(question: string, previous?: string): Promise<F
     likedFileIds: [],
     dislikedFileIds: [],
   });
-  return files.slice(0, MAX_VIDEOS).map((row: Row) => toFound(row, said.get(String(row.unique_id))));
+  const kept = files.filter((row: Row) => last.has(row.unique_id));
+  const fresh = files.filter((row: Row) => !last.has(row.unique_id)).slice(0, MAX_VIDEOS - kept.length);
+  return [...fresh, ...kept].map((row: Row) => toFound(row, said.get(String(row.unique_id))));
 }

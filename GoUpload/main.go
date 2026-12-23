@@ -397,6 +397,7 @@ func main() {
 		askCfg.Captions, askCfg.Embed = captionDB, embedClient
 		go askvideo.IndexCaptions(context.Background(), appLog, askCfg)
 	}
+	go askvideo.FindMoments(context.Background(), appLog, askCfg, pool.Busy)
 	askvideo.RegisterRoutes(app, appLog, askCfg)
 	thumbnail.RegisterRoutes(app, appLog, thumbnail.Config{
 		NSFWApiURL:    nsfwAPI,

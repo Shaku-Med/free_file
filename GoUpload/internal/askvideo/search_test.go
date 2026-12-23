@@ -54,13 +54,23 @@ func TestSearchAnswers(t *testing.T) {
 	}
 
 	// The chat keeps what the numbers pointed at, not the numbers.
-	h.find(t, searchFor("which is longer?", r.chat, result("cccccccc3", "Cats")))
+	h.find(t, searchFor("which is longer?", r.chat, result("bbbbbbbb2", "Puppy"), result("cccccccc3", "Cats"), result("aaaaaaaa1", "Dog park")))
 	msgs = h.model.last().Messages
 	if len(msgs) != 5 || strings.Contains(msgs[3].Content.(string), "[") {
 		t.Fatalf("history: %#v", msgs)
 	}
-	if info := msgs[1].Content.(string); !strings.Contains(info, "Shown with your last answer:\n- Puppy (1)") || !strings.Contains(info, "- Dog park | by dana") {
+	if info := msgs[1].Content.(string); !strings.Contains(info, "\nShown in your last answer: videos 1, 3\n") {
 		t.Fatalf("shown videos missing: %s", info)
+	}
+
+	// Two answers are kept, so "that wasn't in your first answer" can be checked.
+	h.model.say = "Not [2], only this.\n\n[1]"
+	h.find(t, searchFor("and cats?", r.chat, result("cccccccc3", "Cats"), result("dddddddd4", "Birds")))
+	h.find(t, searchFor("and birds?", r.chat, result("dddddddd4", "Birds"), result("cccccccc3", "Cats")))
+	h.find(t, searchFor("why did you change?", r.chat, result("cccccccc3", "Cats"), result("dddddddd4", "Birds"), result("aaaaaaaa1", "Dog park")))
+	info := h.model.last().Messages[1].Content.(string)
+	if !strings.Contains(info, "Shown in your last answer: videos 2\n") || !strings.Contains(info, "Shown in the answer before that: videos 1\n") || !strings.Contains(info, "not in the one before: videos 2\n") || strings.Contains(info, "aaaaaaaa1") {
+		t.Fatalf("earlier answers: %s", info)
 	}
 }
 
@@ -157,7 +167,8 @@ func TestSearchPromptFitsTheBudget(t *testing.T) {
 	long := strings.Repeat("字", 1000)
 	history := []turn{{"user", long[:900]}, {"assistant", long}, {"user", long[:900]}, {"assistant", long}}
 	total := 0
-	for _, m := range buildSearchMessages(found, nil, long, history, "q", true, false) {
+	shown := [][]string{{"aaaaaaaa1"}, {"bbbbbbbb2"}}
+	for _, m := range buildSearchMessages(found, shown, long, history, "q", true, false) {
 		total += estimateTokens(m.Content.(string))
 	}
 	// Groq refuses anything over 7000 in a minute, answer room included.

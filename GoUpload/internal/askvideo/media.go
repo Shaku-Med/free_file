@@ -13,6 +13,9 @@ import (
 	"strings"
 
 	"golang.org/x/image/draw"
+	"golang.org/x/image/font"
+	"golang.org/x/image/font/basicfont"
+	"golang.org/x/image/math/fixed"
 )
 
 const (
@@ -21,7 +24,8 @@ const (
 	// Groq bills an image the same at any size, so the frames go in at a size
 	// where each still is big enough to make out.
 	gridMaxEdge     = 960
-	gridMaxPixels   = 50_000_000
+	// 200 stills at 640 by 480 is 65 million, about 100 MB once decoded.
+	gridMaxPixels   = 70_000_000
 	maxMosaicFrames = 16
 	// Captions arrive a few words at a time. One timestamp per stretch of
 	// speech keeps the moments findable while costing far fewer tokens.
@@ -40,12 +44,35 @@ type gridCell struct {
 	Time       float64
 }
 
+func (c gridCell) rect() image.Rectangle { return image.Rect(c.X, c.Y, c.X+c.W, c.Y+c.H) }
+
 // shrinkGrid turns the frame grid into the image the model sees. When the
 // cells are known it lays out up to maxMosaicFrames stills spread evenly over
 // the video, since a long video's grid shrunk whole leaves each still a few
-// pixels wide. The grid is ours, but its pixels come from someone's upload, so
-// the size is checked before decoding.
+// pixels wide.
 func shrinkGrid(data []byte, cells []gridCell) (*frames, error) {
+	src, err := decodeGrid(data)
+	if err != nil {
+		return nil, err
+	}
+	var dst *image.RGBA
+	var times []float64
+	if picked := sampleCells(cells, src.Bounds()); len(picked) > 0 {
+		dst, times = mosaic(src, picked)
+	} else {
+		w, h := fit(src.Bounds().Dx(), src.Bounds().Dy(), gridMaxEdge)
+		dst = image.NewRGBA(image.Rect(0, 0, w, h))
+		draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
+		for _, c := range cells {
+			times = append(times, c.Time)
+		}
+	}
+	return encodeFrames(dst, times)
+}
+
+// decodeGrid checks the size before decoding: the grid is ours, but its pixels
+// come from someone's upload.
+func decodeGrid(data []byte) (image.Image, error) {
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
@@ -53,23 +80,10 @@ func shrinkGrid(data []byte, cells []gridCell) (*frames, error) {
 	if format != "jpeg" || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width*cfg.Height > gridMaxPixels {
 		return nil, errors.New("askvideo: unusable grid")
 	}
-	src, err := jpeg.Decode(bytes.NewReader(data))
-	if err != nil {
-		return nil, err
-	}
+	return jpeg.Decode(bytes.NewReader(data))
+}
 
-	var dst *image.RGBA
-	var times []float64
-	if picked := sampleCells(cells, src.Bounds()); len(picked) > 0 {
-		dst, times = mosaic(src, picked)
-	} else {
-		w, h := fit(cfg.Width, cfg.Height, gridMaxEdge)
-		dst = image.NewRGBA(image.Rect(0, 0, w, h))
-		draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
-		for _, c := range cells {
-			times = append(times, c.Time)
-		}
-	}
+func encodeFrames(dst *image.RGBA, times []float64) (*frames, error) {
 	var out bytes.Buffer
 	if err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: 80}); err != nil {
 		return nil, err
@@ -77,17 +91,21 @@ func shrinkGrid(data []byte, cells []gridCell) (*frames, error) {
 	return &frames{JPEGBase64: base64.StdEncoding.EncodeToString(out.Bytes()), Times: times}, nil
 }
 
-// sampleCells picks stills evenly across the video, or nothing when any cell
-// falls outside the grid, in which case the whole grid is shrunk instead.
-func sampleCells(cells []gridCell, bounds image.Rectangle) []gridCell {
-	if len(cells) == 0 {
-		return nil
-	}
+// placed says whether every cell has a spot inside the grid.
+func placed(cells []gridCell, bounds image.Rectangle) bool {
 	for _, c := range cells {
-		r := image.Rect(c.X, c.Y, c.X+c.W, c.Y+c.H)
-		if c.W <= 0 || c.H <= 0 || !r.In(bounds) {
-			return nil
+		if c.W <= 0 || c.H <= 0 || !c.rect().In(bounds) {
+			return false
 		}
+	}
+	return len(cells) > 0
+}
+
+// sampleCells picks stills evenly across the video, or nothing when the cells
+// can't be trusted, in which case the whole grid is shrunk instead.
+func sampleCells(cells []gridCell, bounds image.Rectangle) []gridCell {
+	if !placed(cells, bounds) {
+		return nil
 	}
 	n := min(len(cells), maxMosaicFrames)
 	out := make([]gridCell, n)
@@ -108,10 +126,23 @@ func mosaic(src image.Image, cells []gridCell) (*image.RGBA, []float64) {
 	times := make([]float64, len(cells))
 	for i, c := range cells {
 		x, y := (i%cols)*cw, (i/cols)*ch
-		draw.ApproxBiLinear.Scale(dst, image.Rect(x, y, x+cw, y+ch), src, image.Rect(c.X, c.Y, c.X+c.W, c.Y+c.H), draw.Src, nil)
+		draw.ApproxBiLinear.Scale(dst, image.Rect(x, y, x+cw, y+ch), src, c.rect(), draw.Src, nil)
 		times[i] = c.Time
 	}
 	return dst, times
+}
+
+// stamp writes a label on the top left corner of a still. Left to count stills
+// by position, the model often described the one next door.
+func stamp(dst *image.RGBA, at image.Point, label string) {
+	const scale = 3
+	face := basicfont.Face7x13
+	small := image.NewRGBA(image.Rect(0, 0, face.Advance*len(label)+4, face.Height+2))
+	draw.Draw(small, small.Bounds(), image.Black, image.Point{}, draw.Src)
+	pen := font.Drawer{Dst: small, Src: image.White, Face: face, Dot: fixed.P(2, face.Ascent+1)}
+	pen.DrawString(label)
+	to := image.Rectangle{Min: at, Max: at.Add(small.Bounds().Size().Mul(scale))}
+	draw.NearestNeighbor.Scale(dst, to, small, small.Bounds(), draw.Src, nil)
 }
 
 // fit scales w by h down so the longer side is at most edge.
