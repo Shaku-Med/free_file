@@ -20,7 +20,7 @@ interface BodyComponentProps {
   children: React.ReactNode
 }
 
-const staticRoutes = ["/", "/privacy", "/terms", "/dmca", "/community-guidelines", "/features", "/download", "/auth", "/api", '/search', '/saved', '/library', '/profile', '/subscriptions'];
+const staticRoutes = ["/", "/privacy", "/terms", "/dmca", "/community-guidelines", "/features", "/download", "/auth", "/api", '/search', '/saved', '/library', '/profile', '/subscriptions', '/ask'];
 const POSTS_PATH = /^\/posts\/?$/;
 const SCROLL_THRESHOLD = 300;
 /** Show the back-to-top control once the user is a couple of screens down. */
@@ -162,7 +162,7 @@ const BodyComponent = ({ children }: BodyComponentProps) => {
         </div>
         {!onReelRoute ? <Footer /> : null}
       </div>
-      {!onReelRoute ? <BackToTop visible={showBackToTop} onClick={scrollToTop} /> : null}
+      {!onReelRoute ? <BackToTop visible={showBackToTop && location.pathname !== "/ask"} onClick={scrollToTop} /> : null}
     </div>
   )
 }

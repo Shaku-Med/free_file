@@ -13,6 +13,7 @@ const RESERVED_SEGMENTS = new Set([
   "tag",
   "pip",
   "search",
+  "ask",
   "subscriptions",
   "features",
   "auth",

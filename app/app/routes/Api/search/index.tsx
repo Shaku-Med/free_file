@@ -1,7 +1,7 @@
 import db from '~/lib/Database/supabase';
 import { attachIsMusic } from '~/lib/files/attachIsMusic.server';
 import { isAuthenticated } from '~/lib/Security/Password';
-import { embedSearchQuery } from '~/lib/Services/embedQuery.server';
+import { searchFiles } from '~/lib/search/searchFiles.server';
 import { buildSpotlight } from '~/lib/search/spotlight.server';
 import { getPopularCompletions, logSearchQuery } from '~/lib/search/searchStats.server';
 import { filterByOwnerStatus } from '~/lib/Security/accountStatus.server';
@@ -248,11 +248,7 @@ export const loader = async ({ request }: { request: Request }) => {
     const user = await isAuthenticated(request, ['id']);
     const userId: string | undefined = user?.id || undefined;
 
-    // Semantic vector for the query (cached, ~10ms cold). Null when the
-    // embed sidecar is down/unconfigured  search degrades to lexical-only.
-    const queryEmbedding = await embedSearchQuery(query);
-
-    const baseSearchParams = {
+    const searchPromise = searchFiles({
       p_query: query,
       p_user_id: userId || null,
       p_limit: SEARCH_LIMIT,
@@ -261,22 +257,7 @@ export const loader = async ({ request }: { request: Request }) => {
       p_sort_by: sortBy,
       p_cursor_score: Number.isFinite(cursorScore) ? cursorScore : null,
       p_cursor_id: cursorId,
-    };
-
-    const searchPromise = (async () => {
-      if (queryEmbedding) {
-        const withVector = await db.rpc('search_files', {
-          ...baseSearchParams,
-          p_query_embedding: queryEmbedding,
-        });
-        // PGRST202 = the DB hasn't run search_files_v6.sql yet, so the
-        // function doesn't know p_query_embedding. Retry lexical-only
-        // search must keep working regardless of SQL deploy order.
-        if (withVector.error?.code !== 'PGRST202') return withVector;
-        console.warn('[search] search_files has no p_query_embedding yet (run search_files_v6.sql)  lexical-only fallback');
-      }
-      return db.rpc('search_files', baseSearchParams);
-    })();
+    });
 
     const seriesPromise =
       isInitialSearch && db

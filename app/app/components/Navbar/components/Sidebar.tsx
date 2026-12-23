@@ -12,6 +12,7 @@ import {
   History,
   Home,
   Images,
+  MessageCircleQuestionMark,
   Settings,
   Sparkles,
   SquarePlay,
@@ -56,6 +57,7 @@ const mainNav: NavEntry[] = [
   { title: "Reel", icon: Film, href: "/reel" },
   { title: "Posts", icon: Images, href: "/posts" },
   { title: "Subscriptions", icon: Users, href: "/subscriptions" },
+  { title: "Ask", icon: MessageCircleQuestionMark, href: "/ask" },
 ]
 
 const footerLinks = [

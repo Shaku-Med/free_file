@@ -1,5 +1,5 @@
-// Package askvideo answers a viewer's questions about one video with Qwen on
-// Groq. Only the app server calls it (X-Webhook-Secret), after checking the
+// Package askvideo answers a viewer's questions about one video, and the
+// questions typed into the Ask search page (search.go), with Qwen on Groq. Only the app server calls it (X-Webhook-Secret), after checking the
 // viewer's session. The rule about which videos can be asked about lives here,
 // so even a forged call can't reach a private, unlisted, adult or flagged one.
 //
@@ -95,6 +95,33 @@ type event struct {
 type sourceLink struct {
 	Title string `json:"title"`
 	URL   string `json:"url"`
+	Image string `json:"image,omitempty"`
+}
+
+// desk is what both kinds of question share: the model's quota, the chats and
+// each viewer's limits.
+type desk struct {
+	cfg    Config
+	log    *logger.Logger
+	chats  ConversationStore
+	shared *sharedAnswers
+	asking *userSlots
+}
+
+// job is one question ready for the model, whichever page it came from.
+type job struct {
+	label    string // for the log
+	userID   string
+	question string
+	chatID   string
+	chat     *conversation
+	// key names the shared answer, "" when this one is only for the asker.
+	key, fingerprint string
+	build            func(lean bool) []message
+	// extraSource adds a source for an answer that used one without a lookup.
+	extraSource func(text string) *sourceLink
+	// remember returns the answer as the chat should keep it.
+	remember func(chat *conversation, text string) string
 }
 
 func RegisterRoutes(app *fiber.App, log *logger.Logger, cfg Config) {
@@ -107,8 +134,13 @@ func RegisterRoutes(app *fiber.App, log *logger.Logger, cfg Config) {
 	if chats == nil {
 		chats = newMemoryConversations()
 	}
-	shared := newSharedAnswers()
-	asking := newUserSlots(maxAsksAtOnce, loadTimeout+answerTimeout)
+	d := &desk{
+		cfg:    cfg,
+		log:    log,
+		chats:  chats,
+		shared: newSharedAnswers(),
+		asking: newUserSlots(maxAsksAtOnce, loadTimeout+answerTimeout),
+	}
 
 	// Ask shares a process with uploads, so a bug here must never take it down.
 	// Errors are logged and answered with a fixed reply: Fiber's default error
@@ -152,43 +184,23 @@ func RegisterRoutes(app *fiber.App, log *logger.Logger, cfg Config) {
 	}))
 
 	app.Post("/internal/ask", func(c *fiber.Ctx) error {
-		if cfg.WebhookSecret == "" {
-			return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"error": "unavailable"})
+		if ok, err := d.check(c, src.configured(), maxBodyBytes); !ok {
+			return err
 		}
-		if !hasSecret(c, cfg.WebhookSecret) {
-			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "unauthorized"})
-		}
-		if cfg.Model == nil || cfg.Caps == nil || !src.configured() {
-			return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"error": "unavailable"})
-		}
-		if len(c.Body()) > maxBodyBytes {
-			return c.Status(fiber.StatusRequestEntityTooLarge).JSON(fiber.Map{"error": "invalid_request"})
-		}
-
 		body, ok := parseBody(c.Body())
 		if !ok {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid_request"})
 		}
 		key := sharedKey(body.UniqueID, body.Question)
-		// Turned away before the viewer's quota is charged. An answer someone
-		// already got costs the model nothing, so that one never is.
-		if q, ok := cfg.Model.(interface{ crowded() time.Duration }); ok && (body.ConversationID != "" || !shared.has(key)) {
-			if wait := q.crowded(); wait > maxQueueWait {
-				return busy(c, wait)
-			}
-		}
-		if !asking.take(body.UserID) {
-			return c.Status(fiber.StatusTooManyRequests).JSON(fiber.Map{"error": "too_fast"})
+		if ok, err := d.admit(c, body, key); !ok {
+			return err
 		}
 		held := true
 		defer func() {
 			if held {
-				asking.give(body.UserID)
+				d.asking.give(body.UserID)
 			}
 		}()
-		if !cfg.Caps.Allow(c, body.UserID, "ask_limit", askCaps...) {
-			return nil
-		}
 
 		ctx, cancel := context.WithTimeout(c.UserContext(), loadTimeout)
 		defer cancel()
@@ -215,90 +227,152 @@ func RegisterRoutes(app *fiber.App, log *logger.Logger, cfg Config) {
 		fold(ctx, cfg.Model, chat)
 
 		turns, summary := chat.Turns, chat.Summary
-		build := func(lean bool) []message {
-			return buildMessages(v, summary, turns, body.Question, cfg.Search != nil, lean)
-		}
-		question, userID := body.Question, body.UserID
-		c.Set(fiber.HeaderContentType, "application/x-ndjson; charset=utf-8")
-		c.Set(fiber.HeaderCacheControl, "no-store, no-transform")
-		c.Set("X-Accel-Buffering", "no")
 		held = false
-		// Runs after the handler returns, in a goroutine of its own, so it must
-		// not touch c, and a panic here would end the whole process if the
-		// recover below didn't catch it.
-		c.Context().SetBodyStreamWriter(func(w *bufio.Writer) {
-			defer asking.give(userID)
-			ctx, cancel := context.WithTimeout(context.Background(), answerTimeout)
-			defer cancel()
-			gone, sourced := false, false
-			send := func(ev event) error {
-				if gone {
-					return errViewerLeft
-				}
-				sourced = sourced || ev.T == "r"
-				line, _ := json.Marshal(ev)
-				if _, err := w.Write(append(line, '\n')); err != nil {
-					gone = true
-					return err
-				}
-				if err := w.Flush(); err != nil {
-					gone = true
-					return err
+		return d.serve(c, job{
+			label:       "video=" + body.UniqueID,
+			userID:      body.UserID,
+			question:    body.Question,
+			chatID:      chatID,
+			chat:        chat,
+			key:         key,
+			fingerprint: fingerprint,
+			build: func(lean bool) []message {
+				return buildMessages(v, summary, turns, body.Question, cfg.Search != nil, lean)
+			},
+			extraSource: func(text string) *sourceLink {
+				if p := v.SongPage; p != nil && strings.Contains(strings.ToLower(text), "wikipedia") {
+					return &sourceLink{Title: p.Title, URL: p.URL}
 				}
 				return nil
-			}
-			defer func() {
-				if p := recover(); p != nil {
-					if log != nil {
-						log.Errorf("ask: panic video=%s: %v", body.UniqueID, p)
-					}
-					_ = send(event{T: "err"})
-				}
-			}()
+			},
+		})
+	})
+	d.registerSearch(app)
+}
 
-			var text string
-			err := send(event{T: "c", V: chatID})
-			if err == nil {
-				ask := func(send func(event) error) (string, error) {
-					text, err := answer(ctx, cfg, log, userID, build, send)
-					if p := v.SongPage; err == nil && p != nil && !sourced && strings.Contains(strings.ToLower(text), "wikipedia") {
-						err = send(event{T: "r", Sources: []sourceLink{{Title: p.Title, URL: p.URL}}})
-					}
-					return text, err
-				}
-				text, err = respondShared(ctx, shared, key, fingerprint, send, ask)
+// check turns away calls without the secret, when Ask is off, or too big.
+func (d *desk) check(c *fiber.Ctx, configured bool, maxBody int) (bool, error) {
+	if d.cfg.WebhookSecret == "" {
+		return false, c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"error": "unavailable"})
+	}
+	if !hasSecret(c, d.cfg.WebhookSecret) {
+		return false, c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "unauthorized"})
+	}
+	if d.cfg.Model == nil || d.cfg.Caps == nil || !configured {
+		return false, c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"error": "unavailable"})
+	}
+	if len(c.Body()) > maxBody {
+		return false, c.Status(fiber.StatusRequestEntityTooLarge).JSON(fiber.Map{"error": "invalid_request"})
+	}
+	return true, nil
+}
+
+// admit takes one of the viewer's slots and charges their quota. On true the
+// caller owns the slot and must give it back.
+func (d *desk) admit(c *fiber.Ctx, body askBody, key string) (bool, error) {
+	// Turned away before the viewer's quota is charged. An answer someone
+	// already got costs the model nothing, so that one never is.
+	if q, ok := d.cfg.Model.(interface{ crowded() time.Duration }); ok && (body.ConversationID != "" || !d.shared.has(key)) {
+		if wait := q.crowded(); wait > maxQueueWait {
+			return false, busy(c, wait)
+		}
+	}
+	if !d.asking.take(body.UserID) {
+		return false, c.Status(fiber.StatusTooManyRequests).JSON(fiber.Map{"error": "too_fast"})
+	}
+	if !d.cfg.Caps.Allow(c, body.UserID, "ask_limit", askCaps...) {
+		d.asking.give(body.UserID)
+		return false, nil
+	}
+	return true, nil
+}
+
+// serve streams the answer and gives the viewer's slot back when it ends.
+func (d *desk) serve(c *fiber.Ctx, j job) error {
+	cfg, log := d.cfg, d.log
+	c.Set(fiber.HeaderContentType, "application/x-ndjson; charset=utf-8")
+	c.Set(fiber.HeaderCacheControl, "no-store, no-transform")
+	c.Set("X-Accel-Buffering", "no")
+	// Runs after the handler returns, in a goroutine of its own, so it must
+	// not touch c, and a panic here would end the whole process if the
+	// recover below didn't catch it.
+	c.Context().SetBodyStreamWriter(func(w *bufio.Writer) {
+		defer d.asking.give(j.userID)
+		ctx, cancel := context.WithTimeout(context.Background(), answerTimeout)
+		defer cancel()
+		gone, sourced := false, false
+		send := func(ev event) error {
+			if gone {
+				return errViewerLeft
 			}
-			wait, isBusy := busyFor(err)
-			switch {
-			case gone:
-			case isBusy:
-				if b := (*busyError)(nil); errors.As(err, &b) && b.cause != nil && log != nil {
-					log.Infof("ask: groq turned it away video=%s err=%s", body.UniqueID, err.Error())
-				}
-				_ = send(event{T: "err", V: "busy", N: seconds(wait)})
-			case err != nil:
+			sourced = sourced || ev.T == "r"
+			line, _ := json.Marshal(ev)
+			if _, err := w.Write(append(line, '\n')); err != nil {
+				gone = true
+				return err
+			}
+			if err := w.Flush(); err != nil {
+				gone = true
+				return err
+			}
+			return nil
+		}
+		defer func() {
+			if p := recover(); p != nil {
 				if log != nil {
-					log.Errorf("ask: model video=%s err=%s", body.UniqueID, err.Error())
+					log.Errorf("ask: panic %s: %v", j.label, p)
 				}
 				_ = send(event{T: "err"})
-			default:
-				_ = send(event{T: "done"})
 			}
+		}()
 
-			// Remember what the viewer saw, even an answer cut short.
-			if text = strings.TrimSpace(text); text != "" {
-				chat.Turns = append(chat.Turns,
-					turn{Role: "user", Content: question},
-					turn{Role: "assistant", Content: truncateRunes(text, maxStoredAnswer)})
-				saveCtx, cancelSave := context.WithTimeout(context.Background(), saveTimeout)
-				if err := chats.Save(saveCtx, chatID, chat); err != nil && log != nil {
-					log.Errorf("ask: save chat err=%s", err.Error())
+		var text string
+		err := send(event{T: "c", V: j.chatID})
+		if err == nil {
+			ask := func(send func(event) error) (string, error) {
+				text, err := answer(ctx, cfg, log, j.userID, j.build, send)
+				if err == nil && !sourced && j.extraSource != nil {
+					if s := j.extraSource(text); s != nil {
+						err = send(event{T: "r", Sources: []sourceLink{*s}})
+					}
 				}
-				cancelSave()
+				return text, err
 			}
-		})
-		return nil
+			text, err = respondShared(ctx, d.shared, j.key, j.fingerprint, send, ask)
+		}
+		wait, isBusy := busyFor(err)
+		switch {
+		case gone:
+		case isBusy:
+			if b := (*busyError)(nil); errors.As(err, &b) && b.cause != nil && log != nil {
+				log.Infof("ask: groq turned it away %s err=%s", j.label, err.Error())
+			}
+			_ = send(event{T: "err", V: "busy", N: seconds(wait)})
+		case err != nil:
+			if log != nil {
+				log.Errorf("ask: model %s err=%s", j.label, err.Error())
+			}
+			_ = send(event{T: "err"})
+		default:
+			_ = send(event{T: "done"})
+		}
+
+		// Remember what the viewer saw, even an answer cut short.
+		if text = strings.TrimSpace(text); text != "" {
+			if j.remember != nil {
+				text = j.remember(j.chat, text)
+			}
+			j.chat.Turns = append(j.chat.Turns,
+				turn{Role: "user", Content: j.question},
+				turn{Role: "assistant", Content: truncateRunes(text, maxStoredAnswer)})
+			saveCtx, cancelSave := context.WithTimeout(context.Background(), saveTimeout)
+			if err := d.chats.Save(saveCtx, j.chatID, j.chat); err != nil && log != nil {
+				log.Errorf("ask: save chat err=%s", err.Error())
+			}
+			cancelSave()
+		}
 	})
+	return nil
 }
 
 var errViewerLeft = errors.New("askvideo: viewer left")
@@ -455,7 +529,7 @@ func answer(ctx context.Context, cfg Config, log *logger.Logger, userID string, 
 		return text.String(), err
 	}
 
-	result := "The lookup isn't available right now. Answer from the video information and general knowledge you're confident about."
+	result := "The lookup isn't available right now. Answer from what you were given and general knowledge you're confident about."
 	if q := lookupQuery(calls[0]); q != "" && cfg.Search != nil {
 		if ok, _, capErr := cfg.Caps.Take(ctx, userID, lookupCaps...); capErr == nil && ok {
 			if err := send(event{T: "s", V: q}); err != nil {
@@ -472,7 +546,7 @@ func answer(ctx context.Context, cfg Config, log *logger.Logger, userID string, 
 				if len(found) > 0 {
 					srcs := make([]sourceLink, len(found))
 					for i, r := range found {
-						srcs[i] = sourceLink{Title: r.Title, URL: r.URL}
+						srcs[i] = sourceLink{Title: r.Title, URL: r.URL, Image: r.Image}
 					}
 					if err := send(event{T: "r", Sources: srcs}); err != nil {
 						return text.String(), err
