@@ -1,4 +1,4 @@
-import { Search, Clock, TrendingUp, X } from "lucide-react";
+import { Search, Clock, MessageCircleQuestionMark, TrendingUp, X } from "lucide-react";
 import { cn, getThumbnailUrl } from "~/lib/utils";
 import ImageLoad from "~/routes/Home/components/ImageLoad/ImageLoad";
 import type { SearchSuggestion } from "./useSearchPanel";
@@ -10,14 +10,22 @@ export interface SearchPanelProps {
   term: string;
   items: SearchSuggestion[];
   activeIndex: number;
-  onPick: (suggestion: string) => void;
+  onPick: (suggestion: SearchSuggestion) => void;
   onHover: (index: number) => void;
   onRemoveRecent: (query: string) => void;
 }
 
 const noopRetry = () => {};
 
-function SuggestionLabel({ term, suggestion }: { term: string; suggestion: string }) {
+function SuggestionLabel({ term, item }: { term: string; item: SearchSuggestion }) {
+  const suggestion = item.text;
+  if (item.kind === "ask") {
+    return (
+      <span className="min-w-0 truncate">
+        <span className="font-semibold">Ask</span> {suggestion}
+      </span>
+    );
+  }
   const lowerTerm = term.toLowerCase();
   if (lowerTerm && suggestion.toLowerCase().startsWith(lowerTerm)) {
     return (
@@ -32,6 +40,7 @@ function SuggestionLabel({ term, suggestion }: { term: string; suggestion: strin
 
 function KindIcon({ kind }: { kind: SearchSuggestion["kind"] }) {
   if (kind === "recent") return <Clock className="size-5 shrink-0 text-muted-foreground" aria-hidden />;
+  if (kind === "ask") return <MessageCircleQuestionMark className="size-5 shrink-0 text-foreground" aria-hidden />;
   if (kind === "popular") return <TrendingUp className="size-5 shrink-0 text-muted-foreground" aria-hidden />;
   return <Search className="size-5 shrink-0 text-muted-foreground" aria-hidden />;
 }
@@ -81,13 +90,13 @@ export function SearchPanel({ term, items, activeIndex, onPick, onHover, onRemov
               // onMouseDown so the pick fires before the input's blur closes the dropdown
               onMouseDown={(e) => {
                 e.preventDefault();
-                onPick(item.text);
+                onPick(item);
               }}
               onMouseEnter={() => onHover(index)}
               className="flex min-w-0 flex-1 items-center gap-4 py-2 pl-3.5 text-left text-[15px] text-foreground"
             >
               <KindIcon kind={item.kind} />
-              <SuggestionLabel term={term} suggestion={item.text} />
+              <SuggestionLabel term={term} item={item} />
               <span className="ml-auto" />
               <SuggestionThumbnail item={item} />
             </button>

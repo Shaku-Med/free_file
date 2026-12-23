@@ -1,3 +1,4 @@
+import db from '~/lib/Database/supabase';
 import { searchFiles } from '~/lib/search/searchFiles.server';
 import { withoutRestrictedOwners } from '~/lib/search/searchSafety.server';
 import { getThumbnailUrl } from '~/lib/utils';
@@ -6,12 +7,19 @@ import type { AskVideo } from './types';
 /** As many as GoUpload accepts. */
 const MAX_VIDEOS = 12;
 const MAX_KEYWORDS = 6;
+const SPEECH_TIMEOUT_MS = 3000;
+const UNIQUE_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+const CARD_COLUMNS =
+  'id, unique_id, created_at, filename, file_type, is_adult, owner_id, is_public, file_title, file_description, view_count, ' +
+  'is_reel, is_series_main, is_files_series_item, duration, metadata, default_thumbnail, preview_endpoint, thumbnails';
+/** What the classifier writes when it saw nothing it could describe. */
+const EMPTY_DESCRIPTION = /^content featuring\b/i;
 
 /** Words that say how someone asks, not what they are after. */
 const ASKING = new Set(
-  `a about an and any are as at be best by can could did do does else feel find for from get give good great had has have
+  `a about an and any anybody anyone are as at be best by can could did do does else feel find for from get give good great had has have
   hello hey hi how i im in is it its know like list looking lot love me more most my need new of off on one ones or other our
-  out play please recommend same say see should show similar so some something suggest tell than thanks that the their them then there
+  out play please recommend same say see should show similar so some somebody someone something suggest tell than thanks that the their them then there
   these they thing things this those to top tv us want was watch we were what whats when where which who whom whos why
   will with would you your`.split(/\s+/),
 );
@@ -28,9 +36,18 @@ export function keywords(text: string): string[] {
 }
 
 type Row = Record<string, any>;
-type Found = { card: AskVideo; description: string };
+type Said = { said: string; at: number };
+type Found = { card: AskVideo; description: string } & Partial<Said>;
 
-function toFound(row: Row): Found {
+const oneLine = (value: unknown) => String(value ?? '').replace(/\s+/g, ' ').trim();
+
+/** What the owner wrote, then what the AI saw in it. */
+function describe(row: Row): string {
+  const seen = oneLine(row.metadata?.description);
+  return [oneLine(row.file_description), EMPTY_DESCRIPTION.test(seen) ? '' : seen].filter(Boolean).join(' ').slice(0, 200);
+}
+
+function toFound(row: Row, spoken?: Said): Found {
   const kind = row.is_reel
     ? 'short'
     : row.is_series_main
@@ -49,7 +66,8 @@ function toFound(row: Row): Found {
       created_at: String(row.created_at ?? ''),
       channel: String(row.owner_username ?? ''),
     },
-    description: String(row.file_description ?? '').replace(/\s+/g, ' ').trim().slice(0, 200),
+    description: describe(row),
+    ...spoken,
   };
 }
 
@@ -66,19 +84,75 @@ async function run(query: string): Promise<Row[]> {
 }
 
 /**
+ * What is said in the videos already found, closest part first, and in others
+ * nobody would find by title. The captions are searched on GoUpload, out of the
+ * database. Without them answers go by titles, so this never fails.
+ */
+async function searchSpeech(question: string, words: string[], found: string[]): Promise<Map<string, Said>> {
+  const said = new Map<string, Said>();
+  const base = (process.env.UPLOAD_SERVER_URL || process.env.GO_UPLOAD_URL || '').replace(/\/$/, '');
+  const secret = process.env.UPLOAD_WEBHOOK_SECRET;
+  if (!base || !secret) return said;
+  try {
+    const res = await fetch(`${base}/internal/ask/captions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Webhook-Secret': secret },
+      body: JSON.stringify({ question, words: words.map((w) => w.slice(0, 40)), found }),
+      signal: AbortSignal.timeout(SPEECH_TIMEOUT_MS),
+    });
+    if (!res.ok) return said;
+    const { videos } = (await res.json()) as { videos?: Row[] };
+    for (const v of Array.isArray(videos) ? videos : []) {
+      if (typeof v?.id === 'string' && UNIQUE_ID_RE.test(v.id) && typeof v.said === 'string') {
+        said.set(v.id, { said: v.said, at: Math.max(0, Number(v.at) || 0) });
+      }
+    }
+  } catch (e) {
+    console.warn('[ask] captions:', e instanceof Error ? e.message : e);
+  }
+  return said;
+}
+
+/** Cards for videos only their captions brought up, held to the search's own rules. */
+async function loadPublic(ids: string[]): Promise<Row[]> {
+  if (!db || !ids.length) return [];
+  const { data, error } = await db
+    .from('files')
+    .select(CARD_COLUMNS)
+    .in('unique_id', ids)
+    .eq('visibility', 'public')
+    .eq('is_public', true)
+    .eq('is_adult', false)
+    .eq('visibility_locked', false)
+    .eq('upload_status', 'complete');
+  if (error) console.error('[ask] caption results:', error.message);
+  const rows = ((data ?? []) as unknown as Row[]).filter((row) => row.is_series_main || !row.is_files_series_item);
+  if (!rows.length) return [];
+  const { data: owners } = await db.from('users').select('id, username').in('id', [...new Set(rows.map((row) => row.owner_id))]);
+  const names = new Map(((owners ?? []) as Row[]).map((owner) => [owner.id, owner.username]));
+  return rows
+    .map((row) => ({ ...row, owner_username: names.get(row.owner_id) }) as Row)
+    .sort((a, b) => ids.indexOf(a.unique_id) - ids.indexOf(b.unique_id));
+}
+
+/**
  * Runs the site's own search for a question. The whole sentence finds videos by
- * meaning and the keywords find them by name; the two lists are dealt together.
- * previous is the question before, for follow ups like "any newer ones?".
+ * meaning, the keywords find them by name and the captions by what is said; the
+ * lists are dealt together. previous is the question before, for follow ups
+ * like "any newer ones?".
  */
 export async function findVideos(question: string, previous?: string): Promise<Found[]> {
   let words = keywords(question);
   if (previous && words.length < 3) words = [...new Set([...words, ...keywords(previous)])].slice(0, MAX_KEYWORDS);
-  const named = words.join(' or ');
-  const [byName, byMeaning] = await Promise.all([run(named), run(question.replace(/\s+/g, ' ').slice(0, 200))]);
+  const sentence = oneLine(question).slice(0, 200);
+  const [byName, byMeaning] = await Promise.all([run(words.join(' or ')), run(sentence)]);
+  const known = new Set([...byName, ...byMeaning].map((row) => String(row.unique_id)));
+  const said = await searchSpeech(sentence, words, [...known]);
+  const bySpeech = await loadPublic([...said.keys()].filter((id) => !known.has(id)));
 
   const rows = new Map<string, Row>();
-  for (let i = 0; i < Math.max(byName.length, byMeaning.length); i++) {
-    for (const row of [byName[i], byMeaning[i]]) {
+  for (let i = 0; i < Math.max(byName.length, byMeaning.length, bySpeech.length); i++) {
+    for (const row of [byName[i], bySpeech[i], byMeaning[i]]) {
       // The search already keeps these out; an answer shown to anyone checks again.
       if (row?.unique_id && row.is_public === true && row.is_adult === false) rows.set(String(row.unique_id), row);
     }
@@ -91,5 +165,5 @@ export async function findVideos(question: string, previous?: string): Promise<F
     likedFileIds: [],
     dislikedFileIds: [],
   });
-  return files.slice(0, MAX_VIDEOS).map(toFound);
+  return files.slice(0, MAX_VIDEOS).map((row: Row) => toFound(row, said.get(String(row.unique_id))));
 }

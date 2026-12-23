@@ -28,6 +28,7 @@ import (
 	"goupload/internal/upload"
 	"goupload/internal/worker"
 	acoustidlib "goupload/lib/acoustid"
+	"goupload/lib/captiondb"
 	embedlib "goupload/lib/embed"
 	"goupload/lib/env"
 	"goupload/lib/fingerprintdb"
@@ -385,6 +386,17 @@ func main() {
 	if env.Get("ASK_LOOKUP", "on") != "off" {
 		askCfg.Search = askvideo.NewWikipedia()
 	}
+	// Beside the fingerprints, on the volume that outlives the container.
+	captionDB, err := captiondb.Open(filepath.Join(filepath.Dir(fpDBPath), "captions.db"))
+	if err != nil {
+		appLog.Errorf("caption search off: %s", err.Error())
+	} else {
+		defer captionDB.Close()
+	}
+	if captionDB != nil && embedClient.Enabled() {
+		askCfg.Captions, askCfg.Embed = captionDB, embedClient
+		go askvideo.IndexCaptions(context.Background(), appLog, askCfg)
+	}
 	askvideo.RegisterRoutes(app, appLog, askCfg)
 	thumbnail.RegisterRoutes(app, appLog, thumbnail.Config{
 		NSFWApiURL:    nsfwAPI,
@@ -423,6 +435,7 @@ func main() {
 		AppBaseURL:   env.Get("APP_BASE_URL", "http://localhost:3000"),
 		AppSecret:    webhookSecret,
 		R2:           r2Client,
+		Search:       captionDB,
 	})
 	purge.RegisterRoutes(app, webhookSecret, purge.Config{
 		GitHubClient: ghClient,

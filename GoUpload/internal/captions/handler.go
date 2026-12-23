@@ -14,6 +14,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/go-github/v62/github"
 
+	"goupload/lib/captiondb"
 	captionslib "goupload/lib/captions"
 	"goupload/lib/logger"
 	"goupload/lib/quota"
@@ -36,6 +37,8 @@ type Config struct {
 	// Every new caption goes to R2. GitHub is only used to remove captions
 	// stored there before the move (token says storage_backend github).
 	R2 *r2.Client
+	// Search is optional; it holds what is said in videos.
+	Search *captiondb.DB
 }
 
 type Handler struct {
@@ -234,6 +237,7 @@ func (h *Handler) upload(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{"error": "commit failed"})
 	}
 
+	h.forget(tk.UniqueID)
 	h.log.Infof("caption upload user=%s file=%s repo=%s lang=%s cues=%d size=%d", uid, tk.FileID, tk.GithubRepo, tk.Language, cueCount, len(cleaned))
 	go quota.Record(context.Background(), uid, fmt.Sprintf("cap_%s_%s_%d", tk.UniqueID, tk.Language, time.Now().UnixNano()), int64(len(cleaned)))
 	return c.JSON(fiber.Map{
@@ -308,8 +312,22 @@ func (h *Handler) delete(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{"error": "uncommit failed"})
 	}
 
+	h.forget(tk.UniqueID)
 	h.log.Infof("caption delete user=%s file=%s repo=%s lang=%s", uid, tk.FileID, tk.GithubRepo, tk.Language)
 	return c.JSON(fiber.Map{"success": true, "language": tk.Language})
+}
+
+// forget has a video's captions read again for search. New ones often keep the
+// old file's name, so nothing else would tell them apart.
+func (h *Handler) forget(uniqueID string) {
+	if h.cfg.Search == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := h.cfg.Search.Forget(ctx, uniqueID); err != nil {
+		h.log.Errorf("caption search forget failed video=%s err=%v", uniqueID, err)
+	}
 }
 
 func deleteGitHubFile(ctx context.Context, client *github.Client, owner, repo, path, message string) error {
