@@ -23,6 +23,7 @@
  */
 
 import { createHmac, createHash, timingSafeEqual, randomBytes } from "crypto";
+import { claimOnce, digest } from "~/lib/kv.server";
 
 /** Generate a master secret on boot if none is provided. Logs a warning
  *  so the operator knows to set it in env for cross-process consistency
@@ -108,6 +109,8 @@ export interface SignatureValidationResult {
   valid: boolean;
   /** Failure reason  useful for logging, never echo to the client. */
   reason?: string;
+  /** The checked signature, for claimSignature. Only set when valid. */
+  mac?: string;
 }
 
 /**
@@ -157,7 +160,43 @@ export function validateRequestSignature(
   if (!timingSafeEqual(provided, expected)) {
     return { valid: false, reason: "hmac_mismatch" };
   }
-  return { valid: true };
+  return { valid: true, mac: expected.toString("base64url") };
+}
+
+/**
+ * True the first time a checked signature is used, false for every repeat, so
+ * a captured request can't be sent again while its timestamp still counts.
+ * Takes our own copy of the signature: the header can spell one several ways.
+ * Throws when the shared store is down; treat that as a refusal.
+ */
+export function claimSignature(mac: string): Promise<boolean> {
+  // A clock running ahead by the whole window stays valid for two of them.
+  return claimOnce(`sig:${digest(mac)}`, REPLAY_WINDOW_MS * 2 + 1000);
+}
+
+/** No signed call sends more than this; routes can ask for less. */
+const MAX_SIGNED_BODY_BYTES = 1024 * 1024;
+
+export class BodyTooLargeError extends Error {}
+
+/** Reads at most maxBytes. Content-Length can be missing or wrong, so the bytes are counted. */
+async function readCapped(request: Request, maxBytes: number): Promise<Uint8Array> {
+  if (Number(request.headers.get("content-length") || "0") > maxBytes) throw new BodyTooLargeError();
+  const reader = request.body?.getReader();
+  if (!reader) return new Uint8Array(0);
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      void reader.cancel().catch(() => {});
+      throw new BodyTooLargeError();
+    }
+    chunks.push(value);
+  }
+  return new Uint8Array(Buffer.concat(chunks, size));
 }
 
 /**
@@ -165,7 +204,7 @@ export function validateRequestSignature(
  * route handler. Returns the bytes plus a `bodyText()` helper so the
  * route doesn't have to clone the request.
  */
-export async function readBodyForSigning(request: Request): Promise<{
+export async function readBodyForSigning(request: Request, maxBytes = MAX_SIGNED_BODY_BYTES): Promise<{
   bytes: Uint8Array;
   text(): string;
   json<T = unknown>(): T;
@@ -182,7 +221,7 @@ export async function readBodyForSigning(request: Request): Promise<{
       json: <T,>() => undefined as unknown as T,
     };
   }
-  const buf = new Uint8Array(await request.arrayBuffer());
+  const buf = await readCapped(request, maxBytes);
   return {
     bytes: buf,
     text: () => new TextDecoder().decode(buf),

@@ -121,15 +121,17 @@ export function trustedClientIp(request: Request): string {
 export function clientIpBucket(request: Request): string {
   const ip = trustedClientIp(request);
   if (!ip) return "unknown";
-  if (isIpv4(ip)) return ip;
+  const v4 = ip.replace(/^::ffff:/, "");
+  if (isIpv4(v4)) return v4;
 
-  // IPv6 → first four hextets (/64).
-  const expanded = ip.split(":");
-  const groups: string[] = [];
-  for (const g of expanded) {
-    if (groups.length >= 4) break;
-    if (g === "") continue; // "::" compression — good enough for bucketing
-    groups.push(g);
-  }
-  return groups.length > 0 ? `${groups.join(":")}::/64` : "unknown";
+  // IPv6 → first four hextets (/64). "::" has to be written out first: read as
+  // it stands, "2001:db8:1::a:b" puts part of the host half, which the caller
+  // picks freely, into the bucket.
+  const halves = ip.split("::");
+  if (halves.length > 2) return "unknown";
+  const [head, tail] = halves.map((h) => (h ? h.split(":") : []));
+  const groups = tail ? [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill("0"), ...tail] : head;
+  const prefix = groups.slice(0, 4).map((g) => parseInt(g, 16));
+  if (prefix.length < 4 || prefix.some(Number.isNaN)) return "unknown";
+  return `${prefix.map((g) => g.toString(16)).join(":")}::/64`;
 }

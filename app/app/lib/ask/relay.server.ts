@@ -1,9 +1,14 @@
 import { isAuthenticated } from '~/lib/Security/Password';
 import { assertSafeRequest } from '~/lib/Security/requestGuard.server';
 import { isSameOrigin } from '~/lib/Security/sameOrigin.server';
-import { validateRequestSignature, readBodyForSigning } from '~/lib/Security/requestSignature.server';
+import {
+  BodyTooLargeError,
+  claimSignature,
+  readBodyForSigning,
+  validateRequestSignature,
+} from '~/lib/Security/requestSignature.server';
 import { getCookie } from '~/lib/Security/Token';
-import { rateLimiter } from '~/routes/Auth/fun/rateLimit.server';
+import { RateLimiter, rateLimiter } from '~/routes/Auth/fun/rateLimit.server';
 import { ASK_MESSAGES } from '~/lib/askMessages';
 import { readAskSource, type AskSource, type AskVideo } from './types';
 
@@ -204,18 +209,25 @@ export async function openAsk<T>(
   const secret = process.env.UPLOAD_WEBHOOK_SECRET || '';
   if (!base || !secret) return askJson({ error: UNAVAILABLE }, 503);
 
+  // Before the session lookup, so a flood of signed out calls never reaches the
+  // database. Loose, since a whole campus can share one address.
+  const crowd = await rateLimiter.checkLimit(RateLimiter.getClientIP(request), 'api-ask-ip', 120, 60_000, 60_000);
+  if (!crowd.allowed) return askJson({ error: ASK_MESSAGES.tooFast }, 429);
+
   const user = await isAuthenticated(request, ['id']);
   if (!user?.id) return askJson({ error: ASK_MESSAGES.signIn }, 401);
 
-  const declared = Number(request.headers.get('content-length') || '0');
-  if (declared > MAX_BODY_BYTES) return askJson({ error: 'Too long' }, 413);
-
   const cookieValue = getCookie('c_user', request.headers);
   if (!cookieValue) return askJson({ error: 'Unauthorized' }, 401);
-  const body = await readBodyForSigning(request);
-  if (body.bytes.length > MAX_BODY_BYTES) return askJson({ error: 'Too long' }, 413);
+  let body: Awaited<ReturnType<typeof readBodyForSigning>>;
+  try {
+    body = await readBodyForSigning(request, MAX_BODY_BYTES);
+  } catch (e) {
+    if (e instanceof BodyTooLargeError) return askJson({ error: 'Too long' }, 413);
+    throw e;
+  }
   const sig = validateRequestSignature(request, { cookieValue, bodyBytes: body.bytes });
-  if (!sig.valid) {
+  if (!sig.valid || !sig.mac) {
     const stale =
       sig.reason === 'stale_ts' || sig.reason === 'hmac_mismatch' || sig.reason === 'missing_sig_headers';
     return askJson({ error: 'Forbidden' }, 401, stale ? { 'X-Sig-Stale': '1' } : undefined);
@@ -225,6 +237,7 @@ export async function openAsk<T>(
   if (!limit.allowed) {
     return askJson({ error: ASK_MESSAGES.tooFast }, 429);
   }
+  if (!(await claimSignature(sig.mac))) return askJson({ error: 'Forbidden' }, 401);
 
   let parsed: T | null = null;
   try {
