@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link, useLocation } from "react-router";
 import { ArrowLeft, Home, Plus, Search, SlidersHorizontal, Volume2, VolumeX } from "lucide-react";
 import Logo from "./Logo/Logo";
@@ -120,6 +120,8 @@ export default function Navbar({ hasScrolled = { state: false, opacityLevel: 0 }
   // stage lights glow up behind it, under the status bar too in the installed app.
   const glassOverPlayer = isMobile && isSingleSegmentWatchPath(location.pathname) && !searchExpanded;
   const barOpacity = searchExpanded || glassOverPlayer ? 1 : onReelRoute ? 0 : hasScrolled.opacityLevel;
+  // At opacity 0 a backdrop blur still costs a full pass every frame, so hide it outright.
+  const barStyle: CSSProperties = { opacity: barOpacity, visibility: barOpacity === 0 ? "hidden" : undefined };
   const appReelHeader = Boolean(appStyle) && onReelRoute && !searchExpanded;
   const reelMuted = useReelMuted();
 
@@ -204,7 +206,7 @@ export default function Navbar({ hasScrolled = { state: false, opacityLevel: 0 }
         <div
           aria-hidden
           className="header-scroll-edge pointer-events-none absolute inset-x-0 top-0 h-[calc(100%+1.25rem)]"
-          style={{ opacity: barOpacity }}
+          style={barStyle}
         />
       ) : (
         <div
@@ -217,7 +219,7 @@ export default function Navbar({ hasScrolled = { state: false, opacityLevel: 0 }
             glassOverPlayer &&
               "border-transparent bg-background/60 backdrop-blur-sm supports-[backdrop-filter]:bg-background/30",
           )}
-          style={{ opacity: barOpacity }}
+          style={barStyle}
         />
       )}
       <div

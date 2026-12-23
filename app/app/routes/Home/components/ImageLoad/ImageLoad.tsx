@@ -669,8 +669,9 @@ const ImageLoad = ({
                             src={imgDisplaySrc}
                             alt="Thumbnail"
                             className={cn(
-                                "relative z-[2] h-full w-full object-cover transition-[opacity,transform] duration-700 ease-out will-change-[opacity,transform]",
-                                loaded ? "opacity-100 scale-100" : "opacity-0 scale-[1.03]",
+                                "relative z-[2] h-full w-full object-cover transition-[opacity,transform] duration-700 ease-out",
+                                // Only while it fades in: a feed of permanent layers fills the GPU on Retina Macs.
+                                loaded ? "opacity-100 scale-100" : "opacity-0 scale-[1.03] will-change-[opacity,transform]",
                                 className,
                             )}
                             loading={eagerLoad || index === 0 ? 'eager' : 'lazy'}

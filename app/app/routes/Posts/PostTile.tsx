@@ -62,7 +62,7 @@ function PostTile({
           onNaturalSize={(w, h) => onSize(post.unique_id, w, h)}
         />
         {likes > 0 && (
-          <span className="pointer-events-none absolute bottom-2 left-2 z-[3] flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-xs font-medium text-white opacity-0 backdrop-blur-sm transition-opacity duration-200 group-hover/post:opacity-100">
+          <span className="pointer-events-none absolute bottom-2 left-2 z-[3] flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-xs font-medium text-white opacity-0 transition-opacity duration-200 group-hover/post:opacity-100">
             <Heart className="h-3 w-3 fill-current" aria-hidden />
             {compact.format(likes)}
           </span>

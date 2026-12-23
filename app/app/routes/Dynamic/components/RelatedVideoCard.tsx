@@ -100,7 +100,7 @@ const RelatedVideoCard = ({ data, currentUserId, userActions }: RelatedVideoCard
           )}
           <CategoryBadges categories={data.categories} max={2} size="sm" />
           {data.duration && data.duration > 0 && (
-            <div className="absolute right-2 bottom-2 bg-black/70 backdrop-blur-sm rounded-md px-1.5 py-0.5 text-[11px] font-medium text-white">
+            <div className="absolute right-2 bottom-2 bg-black/80 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-white">
               {formatDuration(data.duration)}
             </div>
           )}
