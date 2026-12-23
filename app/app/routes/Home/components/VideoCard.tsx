@@ -1106,7 +1106,7 @@ const VideoCard = ({
       {isSeriesMain ? (
         <button
           type="button"
-          className="absolute left-2 top-2 z-[100] inline-flex h-7 w-7 items-center justify-center rounded-full border border-border/80 bg-card/95 text-foreground shadow-sm ring-1 ring-border/50 backdrop-blur-sm transition-colors hover:bg-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 dark:bg-zinc-900/95 dark:ring-white/10"
+          className="absolute left-2 top-2 z-[100] inline-flex h-7 w-7 items-center justify-center rounded-full border border-border/80 bg-card/95 text-foreground shadow-sm ring-1 ring-border/50 transition-colors hover:bg-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 dark:bg-zinc-900/95 dark:ring-white/10"
           aria-label="Browse series episodes"
           onClick={(e) => {
             e.preventDefault();
@@ -1118,7 +1118,7 @@ const VideoCard = ({
         </button>
       ) : isSeriesFile(data) ? (
         <div
-          className="pointer-events-none absolute left-2 top-2 z-[100] inline-flex h-7 w-7 items-center justify-center rounded-full border border-border/70 bg-muted/90 text-foreground shadow-sm ring-1 ring-border/40 backdrop-blur-sm dark:bg-zinc-900/90 dark:border-white/10"
+          className="pointer-events-none absolute left-2 top-2 z-[100] inline-flex h-7 w-7 items-center justify-center rounded-full border border-border/70 bg-muted/90 text-foreground shadow-sm ring-1 ring-border/40 dark:bg-zinc-900/90 dark:border-white/10"
           aria-hidden
         >
           <ListVideo className="h-3.5 w-3.5 shrink-0" strokeWidth={2.5} aria-hidden />
@@ -1218,7 +1218,7 @@ const VideoCard = ({
         {layout === "default" && <CategoryBadges categories={data.categories} />}
         {durationSec > 0 && (
           <div
-            className="file_duration pointer-events-none absolute right-2 bottom-2 z-20 flex min-h-[1.375rem] items-center gap-1 rounded-md border border-white/10 bg-black/75 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums leading-none text-white shadow-sm backdrop-blur-sm"
+            className="file_duration pointer-events-none absolute right-2 bottom-2 z-20 flex min-h-[1.375rem] items-center gap-1 rounded-md border border-white/10 bg-black/80 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums leading-none text-white shadow-sm"
             aria-label={`${data.is_music ? "Music " : ""}Duration ${formatDuration(durationSec)}`}
           >
             {data.is_music && <Music2 className="h-3 w-3 shrink-0" aria-hidden />}

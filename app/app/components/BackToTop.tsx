@@ -26,7 +26,7 @@ export default function BackToTop({
         "supports-[backdrop-filter]:bg-background/70",
         "transition-all duration-200 ease-out hover:bg-muted active:scale-95",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        visible ? "opacity-100 translate-y-0" : "pointer-events-none translate-y-3 opacity-0",
+        visible ? "opacity-100 translate-y-0" : "pointer-events-none invisible translate-y-3 opacity-0",
       )}
     >
       <ArrowUp className="h-5 w-5" strokeWidth={2.2} />
