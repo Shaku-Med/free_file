@@ -11,6 +11,8 @@ import {
   incrementVerificationAttempts,
   readVerifyContext,
   clearVerifyContextCookie,
+  appendResetTokenCookie,
+  type VerifyFlow,
 } from '../fun/verification';
 import { resendVerificationCode } from '../fun/auth';
 import db from '~/lib/Database/supabase';
@@ -21,6 +23,12 @@ import { Input } from '~/components/ui/input';
 import { AuthFooter, AuthHeading, AuthNotice, AuthSubmit, authLinkClass } from '../components/AuthForm';
 
 const MAX_CODE_ATTEMPTS = 5;
+
+/** Anyone can start a reset for any account, so that flow gives one answer whether the account exists or not. */
+const codeError = (type: VerifyFlow, error: string, status = 400) =>
+  type === 'reset'
+    ? data({ error: "That code didn't work. Check it, or ask for a new one." }, { status: 400 })
+    : data({ error }, { status });
 
 export const loader = async ({ request }: { request: Request }) => {
   const is_auth = await isAuthenticated(request);
@@ -35,6 +43,10 @@ export const loader = async ({ request }: { request: Request }) => {
     return redirect('/auth/login');
   }
 
+  if (ctx.type === 'reset') {
+    return data({ email: '', type: ctx.type });
+  }
+
   if (!db) {
     return redirect('/auth/login');
   }
@@ -45,13 +57,7 @@ export const loader = async ({ request }: { request: Request }) => {
     .eq('id', ctx.userId)
     .maybeSingle();
 
-  // Reset flow stays enumeration-safe: a non-resolvable id (fake reset
-  // request for an account that doesn't exist) still renders the page with a
-  // generic label rather than redirecting, so it's indistinguishable.
   if (userError || !user || user.is_memories) {
-    if (ctx.type === 'reset') {
-      return data({ email: '', type: ctx.type });
-    }
     return redirect('/auth/login');
   }
 
@@ -87,9 +93,12 @@ export const action = async ({ request }: { request: Request }) => {
         return data({ error: rateLimitCheck.error || 'Too many attempts. Please wait a bit and try again.' }, { status: 429 });
       }
 
-      const result = await resendVerificationCode(userId, type);
-      if (!result.success) {
-        return data({ error: result.error || 'Something went wrong. Please try again.' }, { status: 400 });
+      const sending = resendVerificationCode(userId, type);
+      if (type !== 'reset') {
+        const result = await sending;
+        if (!result.success) {
+          return data({ error: result.error || 'Something went wrong. Please try again.' }, { status: 400 });
+        }
       }
 
       // Deliberately NOT resetting the resend limit here. A *successful* resend
@@ -126,19 +135,19 @@ export const action = async ({ request }: { request: Request }) => {
     // No record (incl. the enumeration-safe sentinel id) → generic expired.
     const record = await getVerificationRecord(userId);
     if (!record) {
-      return data({ error: 'Your code has expired. Please request a new one.' }, { status: 400 });
+      return codeError(type, 'Your code has expired. Please request a new one.');
     }
 
     if (isVerificationCodeExpired(record.expires_at)) {
       await deleteVerificationRecord(userId);
-      return data({ error: 'Your code has expired. Please request a new one.' }, { status: 400 });
+      return codeError(type, 'Your code has expired. Please request a new one.');
     }
 
     // Hard per-code attempt cap. Burns the code after MAX_CODE_ATTEMPTS wrong
     // guesses, killing targeted brute-force regardless of rate-limit timing.
     if (typeof record.attempts === 'number' && record.attempts >= MAX_CODE_ATTEMPTS) {
       await deleteVerificationRecord(userId);
-      return data({ error: 'Too many incorrect attempts. Please request a new code.' }, { status: 429 });
+      return codeError(type, 'Too many incorrect attempts. Please request a new code.', 429);
     }
 
     const isValid = await verifyCode(code, record.code_hash);
@@ -149,9 +158,9 @@ export const action = async ({ request }: { request: Request }) => {
       const attempts = await incrementVerificationAttempts(userId);
       if (attempts !== null && attempts >= MAX_CODE_ATTEMPTS) {
         await deleteVerificationRecord(userId);
-        return data({ error: 'Too many incorrect attempts. Please request a new code.' }, { status: 429 });
+        return codeError(type, 'Too many incorrect attempts. Please request a new code.', 429);
       }
-      return data({ error: 'That code doesn\'t look right. Please check and try again.' }, { status: 400 });
+      return codeError(type, "That code doesn't look right. Please check and try again.");
     }
 
     await resetAuthRateLimit(request, 'verify', userId);
@@ -179,7 +188,8 @@ export const action = async ({ request }: { request: Request }) => {
       }
       const headers = new Headers();
       clearVerifyContextCookie(headers);
-      return redirect(`/auth/reset/confirm?token=${encodeURIComponent(resetToken)}`, { headers });
+      appendResetTokenCookie(headers, resetToken);
+      return redirect('/auth/reset/confirm', { headers });
     }
 
     const headers = new Headers();
@@ -231,7 +241,13 @@ const Verify = () => {
   return (
     <>
       <AuthHeading title="Check your email">
-        We sent a 6-digit code to <span className="font-medium break-words text-foreground">{maskedEmail}</span>.
+        {loaderData.type === 'reset' ? (
+          'If that account exists, we sent a 6-digit code to its email address.'
+        ) : (
+          <>
+            We sent a 6-digit code to <span className="font-medium break-words text-foreground">{maskedEmail}</span>.
+          </>
+        )}
       </AuthHeading>
 
       <form method="post" className="space-y-5">

@@ -3,20 +3,13 @@ import { sendPushToUser } from "./PushService";
 import { NOTIFICATION_EXPIRY_DAYS } from "./NotificationService";
 import { sendEmailDirectly } from "~/routes/Auth/fun/email";
 import { BASE_URL } from "~/lib/URLS";
+import { escapeHtml } from "~/lib/Security/escapeHtml";
 
 /** Longest title we put in a push body or a subject line. */
 const MAX_TITLE = 80;
 
 /** Why GoUpload refused an upload instead of failing on it. */
 export type UploadRejectReason = "graphic_violence";
-
-function escapeHtml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string,
-  );
-}
 
 function expiresAt(): string {
   const d = new Date();

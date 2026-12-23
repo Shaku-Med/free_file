@@ -101,10 +101,9 @@ export const action = async ({ request }: { request: Request }) => {
       return data({ error: 'Something went wrong. Please try again.' }, { status: 500 });
     }
 
-    const emailSent = await sendVerificationEmail(user.email, code, 'reset');
-    if (!emailSent) {
-      return data({ error: 'Something went wrong. Please try again.' }, { status: 500 });
-    }
+    // Not awaited: the wait for the mail server would tell a real account from a
+    // made up one. Failures are logged, and the next page can send a new code.
+    void sendVerificationEmail(user.email, code, 'reset');
 
     // Deliberately NOT clearing the reset counter here. Sending the mail IS the
     // rationed action — resetting on success made the 3/hour cap unreachable and
