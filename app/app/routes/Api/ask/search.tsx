@@ -32,7 +32,7 @@ export const action = async ({ request }: { request: Request }) => {
     const day = await rateLimiter.checkLimit(open.userId, 'ask-search-day', SEARCHES_PER_DAY, DAY_MS, 0);
     if (!day.allowed) return askJson({ error: ASK_MESSAGES.dailyCap }, 429);
     const found = await findVideos(question, previous);
-    const results = found.map(({ card, description }) => ({
+    const results = found.map(({ card, description, said, at }) => ({
       id: card.unique_id,
       title: card.title,
       channel: card.channel,
@@ -41,6 +41,8 @@ export const action = async ({ request }: { request: Request }) => {
       views: card.views,
       posted: DATE_RE.exec(card.created_at)?.[0] ?? '',
       description,
+      // Left out when there are none, which an older GoUpload accepts too.
+      ...(said ? { said, at } : {}),
     }));
     return await relayAsk(request, open, '/internal/ask/search', { question, conversationId, results }, [
       { t: 'v', videos: found.map((f) => f.card) },

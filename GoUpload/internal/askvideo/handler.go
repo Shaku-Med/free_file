@@ -1,7 +1,9 @@
 // Package askvideo answers a viewer's questions about one video, and the
-// questions typed into the Ask search page (search.go), with Qwen on Groq. Only the app server calls it (X-Webhook-Secret), after checking the
-// viewer's session. The rule about which videos can be asked about lives here,
-// so even a forged call can't reach a private, unlisted, adult or flagged one.
+// questions typed into the Ask search page (search.go), with Qwen on Groq. It
+// also keeps what is said in videos searchable for that page (passages.go).
+// Only the app server calls it (X-Webhook-Secret), after checking the viewer's
+// session. The rule about which videos can be asked about lives here, so even a
+// forged call can't reach a private, unlisted, adult or flagged one.
 //
 // The model only ever reads text and writes text. It has no way to change
 // anything: the lookups below are fixed reads that this code runs for it.
@@ -21,6 +23,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"goupload/lib/captiondb"
 	"goupload/lib/logger"
 	"goupload/lib/r2"
 	"goupload/lib/usercap"
@@ -65,6 +68,9 @@ type Config struct {
 	Caps          *usercap.Limiter
 	// Search is optional; without it the model just isn't offered lookups.
 	Search Searcher
+	// Captions and Embed are optional; without them Ask goes by titles.
+	Captions *captiondb.DB
+	Embed    Embedder
 	// Conversations falls back to process memory, which suits tests and local
 	// runs. Production passes the Redis store.
 	Conversations ConversationStore
@@ -248,6 +254,7 @@ func RegisterRoutes(app *fiber.App, log *logger.Logger, cfg Config) {
 		})
 	})
 	d.registerSearch(app)
+	d.registerSpoken(app)
 }
 
 // check turns away calls without the secret, when Ask is off, or too big.

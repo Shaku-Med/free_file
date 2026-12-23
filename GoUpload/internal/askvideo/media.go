@@ -134,10 +134,25 @@ var (
 )
 
 // vttToTranscript turns captions into "[m:ss] text" lines so the model can
-// point at moments, dropping repeats that rolling captions produce and joining
-// short cues into one line per stretch of speech.
+// point at moments.
 func vttToTranscript(data []byte, maxChars int) string {
 	var b strings.Builder
+	eachStretch(data, transcriptGroupSecs, transcriptGroupChars, func(start float64, text string) bool {
+		entry := "[" + clock(start) + "] " + text + "\n"
+		if b.Len()+len(entry) > maxChars {
+			b.WriteString("[transcript cut short]\n")
+			return false
+		}
+		b.WriteString(entry)
+		return true
+	})
+	return strings.TrimSpace(b.String())
+}
+
+// eachStretch reads captions as stretches of speech of at most secs seconds or
+// about chars characters, dropping the repeats that rolling captions produce.
+// It stops when use returns false.
+func eachStretch(data []byte, secs float64, chars int, use func(start float64, text string) bool) {
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64<<10), 64<<10)
 	var cur strings.Builder
@@ -148,14 +163,9 @@ func vttToTranscript(data []byte, maxChars int) string {
 		if cur.Len() == 0 {
 			return true
 		}
-		entry := "[" + clock(curStart) + "] " + cur.String() + "\n"
+		text := cur.String()
 		cur.Reset()
-		if b.Len()+len(entry) > maxChars {
-			b.WriteString("[transcript cut short]\n")
-			return false
-		}
-		b.WriteString(entry)
-		return true
+		return use(curStart, text)
 	}
 	for !full && sc.Scan() {
 		line := strings.TrimSpace(strings.TrimPrefix(sc.Text(), byteOrderMark))
@@ -182,7 +192,7 @@ func vttToTranscript(data []byte, maxChars int) string {
 			continue
 		}
 		last = text
-		if cur.Len() > 0 && (start < curStart || start-curStart >= transcriptGroupSecs || cur.Len()+len(text) > transcriptGroupChars) {
+		if cur.Len() > 0 && (start < curStart || start-curStart >= secs || cur.Len()+len(text) > chars) {
 			full = !flush()
 		}
 		if full {
@@ -198,7 +208,6 @@ func vttToTranscript(data []byte, maxChars int) string {
 	if !full {
 		flush()
 	}
-	return strings.TrimSpace(b.String())
 }
 
 func parseCueStart(line string) float64 {
