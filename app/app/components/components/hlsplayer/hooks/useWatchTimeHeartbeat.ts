@@ -2,17 +2,16 @@ import { useEffect, useRef, type RefObject } from 'react';
 import { usePlayerContext } from '../PlayerContext';
 import { signedFetch } from '~/lib/Security/requestSigning.client';
 import { personalizationService } from '~/lib/Services/PersonalizationService';
+import { createHeatSampler } from './heatSampler';
 
 /** Spaced heartbeats; server rate limit headroom is generous with one-time playback tokens. */
 const HEARTBEAT_MS = 15_000;
 const ACCUMULATE_MS = 500;
 const MIN_SECONDS_TO_REPORT = 1;
-/** Mirrors playback_heat_buckets() in SQL. Changing one without the other invalidates stored curves. */
-const HEAT_BUCKETS = 100;
 
 /**
  * Heartbeats while **actually playing** → `/api/views/watch-time` using **chained one-time `playbackToken`**
- * (see `/api/views/watch-issue`). No POSTs while paused/ended or when the tab is hidden.
+ * (see `/api/views/watch-issue`). No POSTs while paused or when the tab is hidden, and one last report when the video ends.
  */
 export function useWatchTimeHeartbeat(videoRef: RefObject<HTMLVideoElement | null>) {
   const { file, authPlaybackFeatures } = usePlayerContext();
@@ -27,12 +26,8 @@ export function useWatchTimeHeartbeat(videoRef: RefObject<HTMLVideoElement | nul
 
     let accumulatedWatchingSeconds = 0;
     let sessionWatchTracked = false;
-    /**
-     * Most-replayed sampling. Counts which slice of the video the playhead sat
-     * in on each accumulator tick, so a rewatched section accrues twice. Sent
-     * with the heartbeat that already runs, so this costs no extra requests.
-     */
-    let heatBuckets = new Map<number, number>();
+    /** Most-replayed counts, sent with the heartbeat that already runs. */
+    const heat = createHeatSampler();
     let lastSampleWallMs = performance.now();
     let playbackToken: string | null = null;
     let tokenFetchInFlight = false;
@@ -58,15 +53,8 @@ export function useWatchTimeHeartbeat(videoRef: RefObject<HTMLVideoElement | nul
         accumulatedWatchingSeconds += deltaSec;
 
         // Same guard as the accumulator: only count a tick that represents real
-        // elapsed playback, so a seek or a backgrounded tab cannot spike one
-        // slice. Live streams have no finite duration and get no curve.
-        if (Number.isFinite(v.duration) && v.duration > 0 && Number.isFinite(v.currentTime)) {
-          const ratio = v.currentTime / v.duration;
-          if (ratio >= 0 && ratio < 1) {
-            const bucket = Math.min(HEAT_BUCKETS - 1, Math.floor(ratio * HEAT_BUCKETS));
-            heatBuckets.set(bucket, (heatBuckets.get(bucket) ?? 0) + 1);
-          }
-        }
+        // elapsed playback, so a seek or a backgrounded tab cannot spike one slice.
+        heat.sample(v.currentTime, v.duration);
       }
 
       // Session watch boost: once the user has genuinely watched >50% of
@@ -112,8 +100,9 @@ export function useWatchTimeHeartbeat(videoRef: RefObject<HTMLVideoElement | nul
       }
     };
 
-    const sendOnce = async () => {
-      if (disposed || !canSendNow()) return;
+    const sendOnce = async (atEnd = false) => {
+      if (disposed) return;
+      if (atEnd ? heat.isEmpty() : !canSendNow()) return;
 
       bumpAccumulator();
       if (accumulatedWatchingSeconds < MIN_SECONDS_TO_REPORT) return;
@@ -133,9 +122,7 @@ export function useWatchTimeHeartbeat(videoRef: RefObject<HTMLVideoElement | nul
       // Snapshot and clear up front. If the POST fails these samples are gone
       // rather than replayed onto the next heartbeat, which would double count
       // the slice the viewer happened to be on when the network blipped.
-      const heatToSend: number[] = [];
-      for (const [bucket, count] of heatBuckets) heatToSend.push(bucket, count);
-      heatBuckets = new Map();
+      const heatReport = heat.take();
 
       try {
         const res = await fetch('/api/views/watch-time', {
@@ -146,7 +133,7 @@ export function useWatchTimeHeartbeat(videoRef: RefObject<HTMLVideoElement | nul
             playbackToken: tokenToSend,
             watchDurationSeconds: Math.min(86400, Math.round(accumulatedWatchingSeconds)),
             totalDurationSeconds: totalDur,
-            ...(heatToSend.length > 0 ? { heat: heatToSend } : {}),
+            ...heatReport,
           }),
         });
 
@@ -173,9 +160,9 @@ export function useWatchTimeHeartbeat(videoRef: RefObject<HTMLVideoElement | nul
       }
     };
 
-    const enqueueSend = () => {
+    const enqueueSend = (atEnd = false) => {
       sendChain = sendChain
-        .then(() => sendOnce())
+        .then(() => sendOnce(atEnd))
         .catch(() => {});
     };
 
@@ -186,6 +173,15 @@ export function useWatchTimeHeartbeat(videoRef: RefObject<HTMLVideoElement | nul
 
     const onPauseEnded = () => {
       lastSampleWallMs = performance.now();
+      // Without this the closing seconds never reach the heartbeat. Browsers fire
+      // pause and then ended; the second send finds nothing left and stops.
+      if (videoRef.current?.ended) {
+        enqueueSend(true);
+        sendChain = sendChain.then(() => {
+          playbackToken = null;
+        });
+        return;
+      }
       /** Discard client-side chain after pause  next play re-mints fresh session via bootstrap. */
       playbackToken = null;
     };
@@ -227,7 +223,7 @@ export function useWatchTimeHeartbeat(videoRef: RefObject<HTMLVideoElement | nul
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     accumulateTimer = window.setInterval(bumpAccumulator, ACCUMULATE_MS);
-    postTimer = window.setInterval(enqueueSend, HEARTBEAT_MS);
+    postTimer = window.setInterval(() => enqueueSend(), HEARTBEAT_MS);
 
     return () => {
       disposed = true;

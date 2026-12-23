@@ -39,6 +39,31 @@ export function checkWatchIssueRateLimit(request: Request, userId: string) {
   return rateLimiter.checkLimit(key, 'api-watch-issue', WATCH_ISSUE_MAX, WATCH_TIME_WINDOW_MS, WATCH_TIME_BLOCK_MS);
 }
 
+// An honest player reports four times a minute. Per viewer and file, so one
+// account can't pump up a peak. No block: a busy minute only loses its samples.
+const PLAYBACK_HEAT_WRITE_MAX = 8;
+const PLAYBACK_HEAT_READ_MAX = 60;
+
+export function checkPlaybackHeatWriteRateLimit(userId: string, fileId: string) {
+  return rateLimiter.checkLimit(
+    `${userId}:${fileId}`,
+    'api-playback-heat-write',
+    PLAYBACK_HEAT_WRITE_MAX,
+    WATCH_TIME_WINDOW_MS,
+    0,
+  );
+}
+
+export function checkPlaybackHeatReadRateLimit(userId: string) {
+  return rateLimiter.checkLimit(
+    userId,
+    'api-playback-heat-read',
+    PLAYBACK_HEAT_READ_MAX,
+    WATCH_TIME_WINDOW_MS,
+    WATCH_TIME_BLOCK_MS,
+  );
+}
+
 export function checkSavesPostRateLimit(request: Request, userId: string) {
   const key = userId || `ip:${RateLimiter.getClientIP(request)}`;
   return rateLimiter.checkLimit(key, 'api-saves-post', SAVES_POST_MAX, SAVES_POST_WINDOW_MS, SAVES_POST_BLOCK_MS);
