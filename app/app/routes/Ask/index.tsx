@@ -4,9 +4,10 @@ import { motion } from "framer-motion";
 import { Plus } from "lucide-react";
 import { Chip } from "~/components/FeedChipBar";
 import { Composer, Dots, WaitLine } from "~/components/Ask/AskParts";
-import SearchAnswer from "~/components/Ask/SearchAnswer";
+import SearchAnswer, { splitAnswer } from "~/components/Ask/SearchAnswer";
 import { Button } from "~/components/ui/button";
-import { useAskChat } from "~/lib/ask/useAskChat";
+import { MAX_SHOWN } from "~/lib/ask/types";
+import { useAskChat, type AskTurn } from "~/lib/ask/useAskChat";
 import { useFileContext } from "~/lib/Context/Context";
 import { useAuthHrefs } from "~/lib/loginRedirect";
 import { buildPageMeta } from "~/lib/seo";
@@ -23,6 +24,13 @@ const IDEAS = ["Songs I can dance to", "Something calm before bed", "Kung fu mov
 
 /** Space under the newest follow up, so it can reach the top before its answer is long. */
 const ROOM = "min-h-[calc(100dvh-20rem)]";
+
+/** The videos the last two answers showed, newest first, so a follow up is about the same ones. */
+function onScreen(turns: AskTurn[]): string[] {
+  const answers = turns.map((t) => splitAnswer(t.content, t.videos ?? []).flatMap((p) => ("videos" in p ? p.videos : [])));
+  const latest = answers.filter((videos) => videos.length > 0).slice(-2).reverse();
+  return [...new Set(latest.flat().map((v) => v.unique_id))].slice(0, MAX_SHOWN);
+}
 
 /** The question a link from the search page carries over, if any. */
 function carried(state: unknown): string {
@@ -49,7 +57,7 @@ function AskSearch({ userId }: { userId: string }) {
     fresh: !!handed,
     extra: (prev) => {
       const last = prev.filter((t) => t.role === "user").pop();
-      return last ? { previous: last.content } : {};
+      return last ? { previous: last.content, shown: onScreen(prev) } : {};
     },
     onUnanswered: (question) => setDraft(question),
   });

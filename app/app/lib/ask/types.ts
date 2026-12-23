@@ -11,6 +11,9 @@ export interface AskVideo {
   channel: string;
 }
 
+/** How many videos from earlier answers a follow up may carry. */
+export const MAX_SHOWN = 8;
+
 export interface AskSource {
   title: string;
   url: string;

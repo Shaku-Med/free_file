@@ -1,6 +1,7 @@
 import { ASK_MESSAGES } from '~/lib/askMessages';
-import { findVideos } from '~/lib/ask/findVideos.server';
+import { findVideos, UNIQUE_ID_RE } from '~/lib/ask/findVideos.server';
 import { askJson, cleanText, openAsk, readQuestion, relayAsk } from '~/lib/ask/relay.server';
+import { MAX_SHOWN } from '~/lib/ask/types';
 import { rateLimiter } from '~/routes/Auth/fun/rateLimit.server';
 
 const MAX_QUESTION = 500;
@@ -13,10 +14,16 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}/;
 function parseBody(body: Record<string, unknown>) {
   const asked = readQuestion(body);
   if (!asked) return null;
-  // Only ever used as words to search for, and only in a running chat: a first
-  // answer is shared with everyone asking the same, so nothing else may steer it.
-  const previous = asked.conversationId ? cleanText(body.previous, MAX_QUESTION) : null;
-  return { ...asked, previous: previous ?? undefined };
+  // Only used in a running chat: a first answer is shared with everyone asking
+  // the same, so nothing else may steer it. previous is words to search for and
+  // shown is looked up again under the search's own rules.
+  if (!asked.conversationId) return { ...asked, previous: undefined, shown: [] };
+  const shown = Array.isArray(body.shown) ? body.shown.slice(0, MAX_SHOWN) : [];
+  return {
+    ...asked,
+    previous: cleanText(body.previous, MAX_QUESTION) ?? undefined,
+    shown: shown.filter((id): id is string => typeof id === 'string' && UNIQUE_ID_RE.test(id)),
+  };
 }
 
 /**
@@ -28,10 +35,10 @@ export const action = async ({ request }: { request: Request }) => {
   try {
     const open = await openAsk(request, parseBody);
     if (open instanceof Response) return open;
-    const { question, conversationId, previous } = open.body;
+    const { question, conversationId, previous, shown } = open.body;
     const day = await rateLimiter.checkLimit(open.userId, 'ask-search-day', SEARCHES_PER_DAY, DAY_MS, 0);
     if (!day.allowed) return askJson({ error: ASK_MESSAGES.dailyCap }, 429);
-    const found = await findVideos(question, previous);
+    const found = await findVideos(question, previous, shown);
     const results = found.map(({ card, description, said, at }) => ({
       id: card.unique_id,
       title: card.title,

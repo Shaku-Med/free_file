@@ -36,8 +36,9 @@ type conversation struct {
 	UniqueID string `json:"v"`
 	Summary  string `json:"s,omitempty"`
 	Turns    []turn `json:"t,omitempty"`
-	// Shown names the videos the search page's last answer put on screen.
-	Shown []string `json:"h,omitempty"`
+	// Shown holds the ids of the videos the search page's last answers put on
+	// screen, newest answer first.
+	Shown [][]string `json:"p,omitempty"`
 }
 
 type ConversationStore interface {
