@@ -2388,11 +2388,9 @@ const VideoCard = ({
         className={cn(
           "group relative flex w-full",
           hideActions ? "gap-3 rounded-lg" : "",
-          sidebarLayoutState === "expanded" && "fl_break_layout text-sm gap-3 rounded-lg p-2",
-          sidebarLayoutState !== "expanded" && related && isMobile && "flex-col gap-2 rounded-lg p-1.5",
-          sidebarLayoutState !== "expanded" && related && !isMobile && "flex-row items-start gap-3 rounded-lg p-2",
-          sidebarLayoutState !== "expanded" && !related && "flex-row items-start gap-3 rounded-lg p-2",
-          hideActions && related && "p-0",
+          related && (isMobile ? "flex-col gap-2.5" : "flex-row items-start gap-3.5"),
+          !related && sidebarLayoutState === "expanded" && "fl_break_layout text-sm gap-3 rounded-lg p-2",
+          !related && sidebarLayoutState !== "expanded" && "flex-row items-start gap-3 rounded-lg p-2",
         )}
       >
         <VideoCardHoverOverlay
@@ -2412,7 +2410,7 @@ const VideoCard = ({
             related
               ? isMobile
                 ? "aspect-video w-full shrink-0 overflow-hidden rounded-xl bg-card ring-1 ring-border/30 dark:ring-white/10"
-                : "aspect-video w-[54%] min-w-44 max-w-96 shrink-0 overflow-hidden rounded-lg bg-card ring-1 ring-border/30 dark:ring-white/10"
+                : "aspect-video w-[55%] max-w-96 shrink-0 @min-[480px]/related-videos:w-1/2 overflow-hidden rounded-xl bg-card ring-1 ring-border/30 dark:ring-white/10"
               : "aspect-video w-[44%] min-w-[128px] max-w-[520px] shrink-0 overflow-hidden rounded-xl bg-card",
           )}
         >
@@ -2420,8 +2418,8 @@ const VideoCard = ({
         </Link>
 
         {related ? (
-          <div className="relative z-[1000000] flex min-w-0 flex-1 flex-col justify-center py-0.5">
-            <div className="flex items-start justify-between gap-2">
+          <div className="relative z-[1000000] flex min-w-0 flex-1 flex-col">
+            <div className="flex items-start gap-1">
               <Link
                 to={watchPath} prefetch="intent"
                 onClick={(e) => {
@@ -2430,14 +2428,10 @@ const VideoCard = ({
                 }}
                 className="min-w-0 flex-1 transition-colors hover:text-primary"
               >
-                <h3 className="line-clamp-2 text-sm font-semibold leading-snug">
-                  <ParseFilenameInsert insideLink filename={displayMediaTitle(data.file_title || data.filename || "")} showLimit={60} />
+                <h3 className="line-clamp-2 text-sm font-medium leading-5 md:line-clamp-3">
+                  <ParseFilenameInsert insideLink filename={displayMediaTitle(data.file_title || data.filename || "")} showLimit={90} />
                 </h3>
               </Link>
-
-              <div className="max-h-[1.5rem]">
-                {hideActions.halfway && <>{renderActions()}</>}
-              </div>
 
               {onAddToPlayQueue ? (
                 <Tooltip>
@@ -2469,19 +2463,34 @@ const VideoCard = ({
               ) : null}
             </div>
 
-            {data.owner && (
-              <Link
-                to={`/profile/${data.owner.username}`}
-                className="block w-fit text-xs text-muted-foreground transition-colors hover:text-foreground"
-              >
-                @{data.owner.username}
-              </Link>
-            )}
-
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xs text-muted-foreground">
-              {viewCount > 0 && <span>{viewsLabel(viewCount)}</span>}
-              {viewCount > 0 && data.created_at && <span className="text-muted-foreground/50">·</span>}
-              {data.created_at && <span>{formatTimeAgo(data.created_at)}</span>}
+            <div className="mt-1.5 text-xs leading-[1.125rem] text-muted-foreground">
+              {/* The menu shares the channel's short line, so the title and stats keep the full width. */}
+              <div className="flex min-h-[1.125rem] items-center justify-between gap-1">
+                {data.owner && (
+                  <Link
+                    to={`/profile/${data.owner.username}`}
+                    className="min-w-0 truncate transition-colors hover:text-foreground"
+                  >
+                    {data.owner.username}
+                  </Link>
+                )}
+                {hideActions.halfway && (
+                  <div
+                    className={cn(
+                      "-my-2.5 -mr-2 ml-auto shrink-0 transition-opacity",
+                      !isMobile &&
+                        "pointer-fine:not-group-hover:not-focus-within:not-has-[[data-state=open]]:opacity-0",
+                    )}
+                  >
+                    {renderActions()}
+                  </div>
+                )}
+              </div>
+              <p className="truncate">
+                {[viewCount > 0 && viewsLabel(viewCount), data.created_at && formatTimeAgo(data.created_at)]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
             </div>
 
             <div className="z-[1000000]">

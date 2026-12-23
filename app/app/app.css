@@ -1187,19 +1187,8 @@ input[type="search"] {
 @container watch (min-width: 55rem) {
   .min_size_checker {
     flex: none;
-    width: 442px;
-    min-width: 442px;
-    max-width: 442px;
-  }
-}
-
-@media screen and (max-width: 1400px) {
-  @container watch (min-width: 55rem) {
-    .min_size_checker {
-      width: 360px;
-      min-width: 360px;
-      max-width: 360px;
-    }
+    /* Grows with the page; stays under the 480px where the rail goes two across. */
+    width: clamp(22.5rem, 29cqw, 29.5rem);
   }
 }
 

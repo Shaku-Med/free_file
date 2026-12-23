@@ -1584,7 +1584,7 @@ const DynamicPage = ({ is_modal }: DynamicPageProps) => {
     className={`
       relative z-10 w-full overflow-hidden
       ${isStandalone ? "lg:pt-8" : ""}
-      ${theaterMode ? (playerBackground ? "bg-black" : "bg-transparent") : "rounded-lg"}
+      ${theaterMode ? (playerBackground ? "bg-black" : "bg-transparent") : "rounded-xl"}
     `} 
     key={`video-wrapper-${file_data.unique_id}-${currentId}`}
     >
@@ -1951,7 +1951,7 @@ const DynamicPage = ({ is_modal }: DynamicPageProps) => {
     !file_data.visibility_locked;
 
   const contentColumn = (
-    <div className="relative w-full space-y-4 max-lg:overflow-visible max-lg:rounded-none max-lg:px-2 max-lg:py-0 lg:overflow-hidden lg:rounded-lg lg:p-4">
+    <div className="relative w-full space-y-4 max-lg:overflow-visible max-lg:rounded-none max-lg:px-2 max-lg:py-0 lg:-mx-2 lg:w-auto lg:overflow-hidden lg:px-2 lg:pb-4">
       <h1 className="text-xl font-bold text-foreground leading-tight select-text">
         <ParseFilenameInsert filename={ParseFilename(file_data.file_title || file_data.filename || "")}/>
       </h1>
@@ -1961,7 +1961,7 @@ const DynamicPage = ({ is_modal }: DynamicPageProps) => {
           the channel name to make room. */}
       <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between lg:gap-x-4 lg:gap-y-3">
         {data.owner && (
-          <div className="flex items-center justify-between gap-3 lg:min-w-0 lg:flex-1 lg:basis-80">
+          <div className="flex items-center justify-between gap-3 lg:min-w-0 lg:flex-1 lg:basis-80 lg:justify-start lg:gap-6">
             <div className="flex items-center gap-3 min-w-0">
               <OwnerProfile owner={data.owner} size="md" showUsername={false} />
               <div className="min-w-0">
@@ -2209,7 +2209,7 @@ const DynamicPage = ({ is_modal }: DynamicPageProps) => {
         {/* Side by side only when the watch area (not the window: the sidebar takes
             its share) fits the player and the related column; narrower, the related
             videos drop below the player at full width, as on YouTube. */}
-        <div className={!theaterMode ? "watch-flex flex flex-col items-center gap-4 @min-[55rem]/watch:flex-row @min-[55rem]/watch:items-stretch @min-[55rem]/watch:justify-center" : ""}>
+        <div className={!theaterMode ? "watch-flex flex flex-col items-center gap-4 @min-[55rem]/watch:flex-row @min-[55rem]/watch:gap-6 @min-[55rem]/watch:items-stretch @min-[55rem]/watch:justify-center" : ""}>
           <div 
           style={{
             aspectRatio: String(playerFrameAspect),

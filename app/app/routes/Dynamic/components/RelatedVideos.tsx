@@ -1,3 +1,5 @@
+import { useMemo, useState } from "react"
+import { Chip } from "~/components/FeedChipBar"
 import { RelatedVideosProvider, useRelatedVideosContext } from "./RelatedVideosContext"
 import VideoCard from "~/routes/Home/components/VideoCard"
 import type { FileType } from "~/lib/types"
@@ -19,19 +21,34 @@ interface RelatedVideosProps {
   userActions?: { likedFileIds: Set<string>; dislikedFileIds: Set<string> }
 }
 
-const RelatedVideosContent = ({ currentUserId }: { currentUserId?: string }) => {
+/** Chips that split what is already loaded. One that would hide nothing, or everything, is left out. */
+function railFilters(videos: FileType[], ownerId?: string) {
+  const ownerName = videos.find((v) => ownerId && v.owner_id === ownerId)?.owner?.username
+  return [
+    ...(ownerName ? [{ id: "owner", label: `From ${ownerName}`, test: (v: FileType) => v.owner_id === ownerId }] : []),
+    { id: "music", label: "Music", test: (v: FileType) => Boolean(v.is_music) },
+    { id: "videos", label: "Videos", test: (v: FileType) => !v.is_reel },
+    { id: "reels", label: "Reels", test: (v: FileType) => Boolean(v.is_reel) },
+  ].filter(({ test }) => videos.some(test) && !videos.every(test))
+}
+
+const RelatedVideosContent = ({ currentUserId, ownerId }: { currentUserId?: string; ownerId?: string }) => {
   const {
     displayVideos,
     isLoading,
     hasMore,
     observerRef,
     userActions,
+    loadMore,
   } = useRelatedVideosContext()
 
-  const relatedToShow = displayVideos
+  const [filterId, setFilterId] = useState<string | null>(null)
+  const filters = useMemo(() => railFilters(displayVideos, ownerId), [displayVideos, ownerId])
+  const filter = filters.find((f) => f.id === filterId)
+  const relatedToShow = filter ? displayVideos.filter(filter.test) : displayVideos
 
   const relatedGridClass =
-    "grid min-w-0 grid-cols-1 gap-2 @min-[480px]/related-videos:grid-cols-2 @min-[900px]/related-videos:grid-cols-3"
+    "grid min-w-0 grid-cols-1 gap-x-4 gap-y-3.5 @min-[480px]/related-videos:grid-cols-2 @min-[900px]/related-videos:grid-cols-3"
 
   const renderVideoCard = (video: FileType, index: number) => (
     <VideoCard
@@ -44,6 +61,28 @@ const RelatedVideosContent = ({ currentUserId }: { currentUserId?: string }) => 
       userActions={userActions}
       layout={`horizontal`}
     />
+  )
+
+  const renderReel = (file: FileType, index: number) => (
+    <VideoCard
+      data={file}
+      layout="reelStrip"
+      related
+      index={index}
+      currentUserId={currentUserId}
+      userActions={userActions}
+      hideActions={{ completely: false, halfway: true }}
+    />
+  )
+
+  const renderReelGrid = (videos: FileType[]) => (
+    <div className="grid grid-cols-2 gap-x-2 gap-y-4 @min-[340px]/related-videos:grid-cols-3 @min-[640px]/related-videos:grid-cols-5">
+      {videos.map((file, index) => (
+        <div key={file.unique_id} className="min-w-0">
+          {renderReel(file, index)}
+        </div>
+      ))}
+    </div>
   )
 
   const renderGroupedVideos = (videos: FileType[], keyPrefix: string) => {
@@ -69,15 +108,7 @@ const RelatedVideosContent = ({ currentUserId }: { currentUserId?: string }) => 
                   const index = indexCounter++
                   return (
                     <CarouselItem key={file.id || file.unique_id || keyIndex}>
-                      <VideoCard
-                        data={file}
-                        layout="reelStrip"
-                        related
-                        index={index}
-                        currentUserId={currentUserId}
-                        userActions={userActions}
-                        hideActions={{ completely: false, halfway: true }}
-                      />
+                      {renderReel(file, index)}
                     </CarouselItem>
                   )
                 })}
@@ -101,6 +132,19 @@ const RelatedVideosContent = ({ currentUserId }: { currentUserId?: string }) => 
 {/* No sidebar queue panel: the drag-to-reorder "Play queue" was removed
           (YouTube has no such feature), and Mix is deferred (docs/Mix.md). The
           sidebar is related videos only. */}
+
+      {filters.length > 0 && (
+        <div role="group" aria-label="Filter related videos" className="no-scrollbar flex gap-2 overflow-x-auto">
+          <Chip active={!filter} onClick={() => setFilterId(null)}>
+            All
+          </Chip>
+          {filters.map((f) => (
+            <Chip key={f.id} active={f.id === filter?.id} onClick={() => setFilterId(f.id)}>
+              {f.label}
+            </Chip>
+          ))}
+        </div>
+      )}
 
       <div className="space-y-4">
         {/* Empty is only EMPTY once the API has said so. hasMore starts true and
@@ -126,9 +170,19 @@ const RelatedVideosContent = ({ currentUserId }: { currentUserId?: string }) => 
           </div>
         ) : (
           <>
-            {renderGroupedVideos(relatedToShow, "upnext")}
+            {filter?.id === "reels" ? renderReelGrid(relatedToShow) : renderGroupedVideos(relatedToShow, "upnext")}
             {hasMore && (
-              currentUserId ? (
+              currentUserId && filter ? (
+                // A filtered list can stay short, and the scroll sentinel would then fetch page after page.
+                <button
+                  type="button"
+                  onClick={() => void loadMore()}
+                  disabled={isLoading}
+                  className="h-9 w-full rounded-full bg-secondary text-sm font-medium text-secondary-foreground transition-colors hover:bg-accent disabled:opacity-60"
+                >
+                  {isLoading ? "Loading more..." : "Show more"}
+                </button>
+              ) : currentUserId ? (
                 <div ref={observerRef} className="h-10 flex items-center justify-center">
                   {isLoading && (
                     <div className="flex items-center space-x-2">
@@ -167,7 +221,7 @@ const RelatedVideos = ({
       initialVideos={videos}
       initialUserActions={initialUserActions}
     >
-      <RelatedVideosContent currentUserId={currentUserId} />
+      <RelatedVideosContent currentUserId={currentUserId} ownerId={ownerId} />
     </RelatedVideosProvider>
   )
 }
