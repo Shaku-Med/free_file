@@ -7,10 +7,10 @@ import {
   type KeyboardEvent,
 } from "react";
 import { useNavigate } from "react-router";
-import { Search, X } from "lucide-react";
+import { MessageCircleQuestionMark, Search, X } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { SearchPanel } from "./SearchPanel";
-import { useSearchPanel } from "./useSearchPanel";
+import { useSearchPanel, type SearchSuggestion } from "./useSearchPanel";
 
 export interface NavbarSearchBarProps {
   className?: string;
@@ -20,7 +20,8 @@ export interface NavbarSearchBarProps {
 }
 
 // Enter or picking a suggestion goes to /search, where the video cards and the
-// semantic ranking live. Arrow keys walk the list.
+// semantic ranking live. The Ask button and the Ask row hand what is typed to
+// the Ask page instead. Arrow keys walk the list.
 export function NavbarSearchBar({
   className,
   autoFocus,
@@ -51,6 +52,20 @@ export function NavbarSearchBar({
       inputRef.current?.blur();
     },
     [navigate, closeDropdown, recordSearch],
+  );
+
+  // The question travels in history state, not the link, so nobody can send a
+  // link that asks in someone else's name.
+  const goToAsk = useCallback(() => {
+    const question = inputValue.trim();
+    navigate("/ask", question ? { state: { ask: question } } : undefined);
+    closeDropdown();
+    inputRef.current?.blur();
+  }, [inputValue, navigate, closeDropdown]);
+
+  const pick = useCallback(
+    (item: SearchSuggestion) => (item.kind === "ask" ? goToAsk() : goToSearch(item.text)),
+    [goToAsk, goToSearch],
   );
 
   useEffect(() => {
@@ -94,8 +109,12 @@ export function NavbarSearchBar({
   const handleSubmit = useCallback(
     (event?: FormEvent) => {
       event?.preventDefault();
-      const picked = activeIndex >= 0 ? items[activeIndex]?.text : undefined;
-      const q = (picked ?? inputValue).trim();
+      const picked = activeIndex >= 0 ? items[activeIndex] : undefined;
+      if (picked) {
+        pick(picked);
+        return;
+      }
+      const q = inputValue.trim();
       if (q) {
         goToSearch(q);
         return;
@@ -103,7 +122,7 @@ export function NavbarSearchBar({
       setOpen(true);
       inputRef.current?.focus();
     },
-    [activeIndex, items, inputValue, goToSearch],
+    [activeIndex, items, inputValue, goToSearch, pick],
   );
 
   const handleInputKeyDown = useCallback(
@@ -189,6 +208,15 @@ export function NavbarSearchBar({
             </button>
           ) : null}
           <button
+            type="button"
+            onClick={goToAsk}
+            aria-label={inputValue.trim() ? "Ask this instead of searching" : "Ask Memories"}
+            className="flex h-10 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-sm font-medium text-foreground transition-colors hover:bg-accent sm:px-3.5"
+          >
+            <MessageCircleQuestionMark className="size-5" strokeWidth={1.75} aria-hidden />
+            <span className="hidden sm:inline">Ask</span>
+          </button>
+          <button
             type="submit"
             aria-label="Search"
             className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-accent"
@@ -219,7 +247,7 @@ export function NavbarSearchBar({
                   term={debouncedTerm || inputValue.trim()}
                   items={items}
                   activeIndex={activeIndex}
-                  onPick={goToSearch}
+                  onPick={pick}
                   onHover={setActiveIndex}
                   onRemoveRecent={removeRecent}
                 />

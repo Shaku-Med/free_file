@@ -25,7 +25,8 @@ export type SuggestionThumb = {
 
 export type SearchSuggestion = {
   text: string;
-  kind: "recent" | "popular" | "match";
+  /** "ask" hands the typed words to the Ask page instead of searching them. */
+  kind: "recent" | "popular" | "match" | "ask";
   thumb?: SuggestionThumb | null;
 };
 
@@ -119,6 +120,8 @@ export function useSearchPanel(open: boolean) {
     const seen = new Set(local.map((i) => i.text.toLowerCase()));
     const lowerTerm = term.toLowerCase();
 
+    const ask = { text: term, kind: "ask" as const };
+
     // While the debounce catches up, keep the previous list but only what still fits.
     const stale = remote.term.toLowerCase() !== lowerTerm;
     const fromServer = remote.list.filter((i) => {
@@ -129,7 +132,7 @@ export function useSearchPanel(open: boolean) {
       return true;
     });
 
-    return [...local, ...fromServer].slice(0, MAX_ITEMS);
+    return [ask, ...local, ...fromServer].slice(0, MAX_ITEMS + 1);
   }, [open, term, remote, historyVersion]);
 
   const reset = useCallback(() => {

@@ -108,7 +108,9 @@ export default function Navbar({ hasScrolled = { state: false, opacityLevel: 0 }
 
   // On reels we never use the inline (desktop) search bar — it would cover the video.
   // Force the icon → expand flow at every screen size there.
-  const effectiveInlineSearch = inlineSearch && !onReelRoute;
+  // The Ask page has its own box, and two side by side would compete.
+  const onAskPage = location.pathname === "/ask";
+  const effectiveInlineSearch = inlineSearch && !onReelRoute && !onAskPage;
 
   const searchExpanded = mobileSearchOpen && !effectiveInlineSearch;
   // Search stays available on reels too (just over the video).
@@ -370,7 +372,7 @@ export default function Navbar({ hasScrolled = { state: false, opacityLevel: 0 }
         ) : !searchExpanded ? (
           <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-1">
             {/* Search  available everywhere, including reels (white icon on the video). */}
-            {!effectiveInlineSearch && !mobileSearchOpen ? (
+            {!effectiveInlineSearch && !mobileSearchOpen && !onAskPage ? (
               <button
                 type="button"
                 onClick={() => setMobileSearchOpen(true)}
