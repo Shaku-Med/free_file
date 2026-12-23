@@ -2,7 +2,8 @@ import db from "~/lib/Database/supabase";
 
 /**
  * Feed, related and reel lists, ranked with the viewer's taste vector
- * (database/migrations/taste_vector_recommendations.sql and reel_feed_taste.sql).
+ * (database/migrations/taste_vector_recommendations.sql, related_fresh.sql and
+ * reel_feed_taste.sql).
  *
  * That SQL is run by hand, so this ships ahead of it safely: until the new
  * functions exist, every call quietly lands on the original ones. If the new
@@ -13,7 +14,7 @@ import db from "~/lib/Database/supabase";
 
 const TASTE_AWARE = {
   get_feed: "get_feed_v8",
-  get_related: "get_related_v7",
+  get_related: "get_related_v8",
   get_reel_feed: "get_reel_feed_v3",
 } as const;
 
@@ -21,8 +22,13 @@ type RecommendationFn = keyof typeof TASTE_AWARE;
 
 const MIGRATION: Record<RecommendationFn, string> = {
   get_feed: "taste_vector_recommendations.sql",
-  get_related: "taste_vector_recommendations.sql",
+  get_related: "related_fresh.sql",
   get_reel_feed: "reel_feed_taste.sql",
+};
+
+/** The version before, with the same parameters, for a database without the newest one. */
+const PREVIOUS: Partial<Record<RecommendationFn, string>> = {
+  get_related: "get_related_v7",
 };
 
 /** Parameters only the new functions understand; stripped for the fallback. */
@@ -89,14 +95,20 @@ export async function recommendationRpc(
   if (NOT_MIGRATED.has(code)) {
     reportOnce(`${preferred}:missing`, () =>
       console.warn(
-        `[recommendations] ${preferred} is not in the database yet, using ${fn}. ` +
-          `Run database/migrations/${MIGRATION[fn]} to enable taste ranking.`,
+        `[recommendations] ${preferred} is not in the database yet, using an older version. ` +
+          `Run database/migrations/${MIGRATION[fn]}.`,
       ),
     );
   } else {
     reportOnce(`${preferred}:${code}`, () =>
       console.error(`[recommendations] ${preferred} failed, falling back to ${fn}:`, res.error),
     );
+  }
+
+  const previous = PREVIOUS[fn];
+  if (previous) {
+    const older: RpcResult = await db.rpc(previous, params);
+    if (!older.error) return older;
   }
 
   const legacy = without(params, [...TASTE_ONLY_PARAMS, ...LATER_PARAMS]);
