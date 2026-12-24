@@ -21,133 +21,157 @@ interface Feature {
 const features: Feature[] = [
   // Shipped
   {
-    title: "Captions, the good kind",
+    title: "Ask",
     description:
-      "Upload a .vtt or type one out in a notebook-style editor. Drag the text wherever it looks best on the player. 30+ languages.",
+      "Say what you feel like watching, or ask a question. It looks at titles and at what is said in the videos, and you can ask about the one you're watching too.",
     status: "shipped",
   },
   {
-    title: "Ambient mode",
+    title: "Key moments and most replayed",
     description:
-      "The colors of the playing frame glow behind the player. Falls back to a softer gradient when hardware acceleration is off, so it doesn't melt your laptop.",
+      "Longer videos get a few moments to jump to, picked by AI, and the seek bar shows the parts people rewind to. Older videos are getting theirs bit by bit. Owners can write their own sections or turn key moments off.",
     status: "shipped",
   },
   {
-    title: "Stable volume",
+    title: "Captions that write themselves",
     description:
-      "Loud clip, quiet clip, same room volume. No more reaching for the slider every two videos.",
+      "New uploads are captioned from what's said or sung, timed word by word. Fix them in the editor, upload a .vtt, or type your own and drag the text where it looks best.",
     status: "shipped",
   },
   {
-    title: "Sleep timer",
+    title: "A feed that learns",
     description:
-      "Pause in 10, 30, 60 minutes or at the end of the current video. Watching from bed, sorted.",
-    status: "shipped",
-  },
-  {
-    title: "Skip Intro and Next Episode",
-    description:
-      "Owners drop markers on their own videos. Viewers get a clean Netflix-style overlay during the right window. Works for short reels and three-hour movies alike.",
-    status: "shipped",
-  },
-  {
-    title: "Personalized reels and feed",
-    description:
-      "Smart ranking that blends fresh, trending, and stuff you might actually like.",
-    status: "shipped",
-  },
-  {
-    title: "Floating mini player",
-    description:
-      "Keep watching while you browse. Drag it where you want, swipe to skip, never drops audio on transitions.",
-    status: "shipped",
-  },
-  {
-    title: "Series and episodes",
-    description:
-      "Group videos, name episodes, get up-next and resume-where-you-left-off for free.",
-    status: "shipped",
-  },
-  {
-    title: "Watch progress that actually remembers",
-    description:
-      "Open a video weeks later. Pick up exactly where you stopped. Progress bar on every thumbnail.",
-    status: "shipped",
-  },
-  {
-    title: "Nested comments",
-    description:
-      "Replies, likes, owner moderation, per-video comment limits. Threads connect to their parent. Yes, we noticed.",
-    status: "shipped",
-  },
-  {
-    title: "NSFW detection",
-    description:
-      "Vision check runs before publishing. Flagged content stays out of feeds and search.",
-    status: "shipped",
-  },
-  {
-    title: "Push notifications",
-    description:
-      "Replies, mentions, new uploads from creators you follow.",
-    status: "shipped",
-  },
-  {
-    title: "Faster everything",
-    description:
-      "Smarter caching on the client and server so pages and playback feel snappier, with far fewer redundant requests per watch session.",
+      "Home, reels and related videos follow what you watch and like. The tags at the top of Home are picked for you.",
     status: "shipped",
   },
   {
     title: "Music recognition",
     description:
-      "Songs inside uploaded videos get recognized, with title, artist, and cover art right on the watch page. Every track gets a sound page with the videos that use it.",
+      "Songs in a video get a title, artist, cover art and genre on the watch page. Every track has a page with the videos that use it.",
+    status: "shipped",
+  },
+  {
+    title: "8D sound and stage lights",
+    description:
+      "Send the sound around your head with headphones on, and let lights move to the music around the player or the whole page.",
+    status: "shipped",
+  },
+  {
+    title: "Ambient mode",
+    description:
+      "The colors of the playing frame glow behind the player.",
+    status: "shipped",
+  },
+  {
+    title: "Posts",
+    description:
+      "Photos have a page of their own, away from the videos.",
+    status: "shipped",
+  },
+  {
+    title: "Windows app",
+    description:
+      "Memories in its own window on your PC. On a phone, add it to your home screen.",
+    status: "shipped",
+  },
+  {
+    title: "Passkeys",
+    description:
+      "Sign in with your fingerprint, face or PIN instead of a password.",
+    status: "shipped",
+  },
+  {
+    title: "Series and episodes",
+    description:
+      "Group videos, name episodes and get the next one lined up. Owners can mark intros so viewers can skip them.",
+    status: "shipped",
+  },
+  {
+    title: "Watch progress",
+    description:
+      "Come back weeks later and pick up where you stopped.",
+    status: "shipped",
+  },
+  {
+    title: "Mini player",
+    description:
+      "Keep watching while you browse. Drag it where you want.",
+    status: "shipped",
+  },
+  {
+    title: "Stable volume and sleep timer",
+    description:
+      "Loud and quiet clips play at the same level, and playback can stop by itself when you fall asleep.",
+    status: "shipped",
+  },
+  {
+    title: "Comments and notifications",
+    description:
+      "Replies, likes, mentions and owner moderation, with a notification when someone answers you. A busy video sends one that counts up, not one per person.",
+    status: "shipped",
+  },
+  {
+    title: "Adult content checks",
+    description:
+      "Uploads are checked before they go public. Adult videos stay out of feeds and search, and their owner picks unlisted or private.",
     status: "shipped",
   },
 
   // Building
   {
-    title: "AI subtitle generation",
+    title: "Creator analytics",
     description:
-      "Upload and the captions get written from what's said in the video. Fix anything in the same editor you already know.",
+      "Views and top posts are in Studio today. Who is watching and how your followers grow come next.",
     status: "building",
   },
   {
     title: "UI polish",
     description:
-      "Less rough edges across control bars, dropdowns, and touch targets. Ongoing.",
+      "Fewer rough edges, on phones most of all.",
     status: "building",
   },
 
   // Next
   {
-    title: "One-click caption translation",
+    title: "New upload alerts",
     description:
-      "Have English? Click → Spanish, French, Japanese, everything else.",
+      "A notification when a creator you follow posts something new.",
+    status: "next",
+  },
+  {
+    title: "Caption translation",
+    description:
+      "Read any video's captions in your own language.",
+    status: "next",
+  },
+  {
+    title: "Web answers in Ask",
+    description:
+      "Ask already checks Wikipedia. Next it can look things up on the wider web.",
+    status: "next",
+  },
+  {
+    title: "Tags and summaries",
+    description:
+      "Suggested tags and a short summary for each upload.",
+    status: "next",
+  },
+  {
+    title: "Delete your account yourself",
+    description:
+      "A button in Settings that removes your account and everything in it.",
     status: "next",
   },
   {
     title: "Watch parties",
     description:
-      "Invite friends, watch in sync. Play, pause, seek, and everyone moves together.",
+      "Invite friends and watch in sync. Play, pause and seek together.",
     status: "next",
   },
   {
     title: "Content origin detection",
     description:
-      "Find where a video first appeared on the web. Auto-credit the creator, flag re-uploads.",
-    status: "next",
-  },
-  {
-    title: "Creator analytics",
-    description:
-      "Watch time, retention curves, where viewers come from. Useful, not overwhelming.",
-    status: "next",
-  },
-  {
-    title: "AI content analyzer",
-    description:
-      "Auto-tags, summaries, and chapter markers from your upload.",
+      "Find where a video first appeared, credit the creator and flag copies.",
     status: "next",
   },
 
@@ -155,25 +179,19 @@ const features: Feature[] = [
   {
     title: "Live streaming",
     description:
-      "Go live to your followers. Same player you already know, just live.",
+      "Go live to your followers, with captions as you speak.",
     status: "later",
   },
   {
-    title: "Live transcription",
+    title: "Chat",
     description:
-      "Real-time captions on live streams, in whatever language the viewer picked.",
+      "Talk during streams, and private messages between two people.",
     status: "later",
   },
   {
-    title: "Real-time chat",
+    title: "Editing together",
     description:
-      "Talk during streams. End-to-end encrypted DMs for one-on-one threads.",
-    status: "later",
-  },
-  {
-    title: "Realtime collaboration",
-    description:
-      "Edit captions, descriptions, and series details together. Everyone sees changes the moment they happen.",
+      "Work on captions, descriptions and series with someone else at the same time.",
     status: "later",
   },
 ];
@@ -276,8 +294,7 @@ const Index = () => {
 
         <p className="text-sm leading-relaxed text-muted-foreground">
           If there's something you want and you don't see it here, leave a
-          comment on any video or send a note from your settings page. We
-          actually read them.
+          comment on any video. We actually read them.
         </p>
       </div>
     </section>
