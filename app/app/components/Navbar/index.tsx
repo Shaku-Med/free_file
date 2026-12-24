@@ -11,6 +11,7 @@ import { useStandalone } from "~/lib/hooks/useStandalone";
 import { useWindapp, isWindappMac } from "~/lib/hooks/useWindapp";
 import type { ScrollState } from "./components/BodyComponent";
 import { NotificationsDropdown } from "./NotificationsDropdown";
+import { useUnreadCount } from "~/lib/notifications/useNotifications";
 import { WindappWindowControls } from "./WindappWindowControls";
 import { WindappNavButtons } from "./WindappNavButtons";
 import { DesktopUpdateHeaderButton } from "~/components/DesktopUpdateCta";
@@ -88,8 +89,8 @@ export default function Navbar({ hasScrolled = { state: false, opacityLevel: 0 }
   // bar matches it (bg-card); otherwise it sits on the plain background.
   const expandedDesktop = !isMobile && state === "expanded";
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(0);
   const location = useLocation();
+  const unreadCount = useUnreadCount(userId, location.pathname);
   const inlineSearch = useNavInlineSearch();
   const { bodyContentWidthPx } = useBodyContentWidth();
   const showMemoriesLabel = bodyContentWidthPx >= 420;
@@ -138,23 +139,6 @@ export default function Navbar({ hasScrolled = { state: false, opacityLevel: 0 }
       setMobileSearchOpen(false);
     }
   }, [effectiveInlineSearch]);
-
-  useEffect(() => {
-    if (!userId) {
-      setUnreadCount(0);
-      return;
-    }
-    let cancelled = false;
-    fetch("/api/notifications?count=1", { credentials: "include" })
-      .then((r) => r.json())
-      .then((d) => {
-        if (!cancelled && d.success && typeof d.unreadCount === "number") setUnreadCount(d.unreadCount);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [userId, location.pathname]);
 
   // Publish the bar height so whatever sits under it (the sticky watch player,
   // the reel deck's chrome) lines up with its real bottom edge. Watched rather
@@ -360,9 +344,7 @@ export default function Navbar({ hasScrolled = { state: false, opacityLevel: 0 }
                 </button>
                 {userId ? (
                   <NotificationsDropdown
-                    userId={userId}
                     unreadCount={unreadCount}
-                    setUnreadCount={setUnreadCount}
                     iconBtn={cn(appStyle === "ios-glass" ? glassBtn : iconBtn, "[&>svg]:size-[22px]")}
                   />
                 ) : null}
@@ -398,9 +380,7 @@ export default function Navbar({ hasScrolled = { state: false, opacityLevel: 0 }
 
             {userId ? (
               <NotificationsDropdown
-                userId={userId}
                 unreadCount={unreadCount}
-                setUnreadCount={setUnreadCount}
                 iconBtn={iconBtn}
               />
             ) : null}

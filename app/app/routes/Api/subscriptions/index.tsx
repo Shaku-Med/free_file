@@ -1,9 +1,10 @@
 import { data } from "react-router";
 import { isAuthenticated } from "~/lib/Security/Password";
 import db from "~/lib/Database/supabase";
-import { createNotification } from "~/lib/Services/NotificationService";
-import { enqueuePush, cancelPush } from "~/lib/Services/PushQueue.server";
+import { notify, undoNotification } from "~/lib/Services/NotificationService";
 import { isValidUUID } from "~/lib/Security/inputValidation";
+import { isSameOrigin } from "~/lib/Security/sameOrigin.server";
+import { checkInteractionRateLimit } from "~/routes/Api/fun/personalizationRateLimit";
 import { parsePlaybackPosition, recordActionPosition } from "~/lib/Services/actionPosition.server";
 
 function shouldNotifyNewSubscription(
@@ -18,18 +19,6 @@ function shouldNotifyNewSubscription(
   return false;
 }
 
-function fireNewSubscriberNotifications(channelId: string, subscriberId: string) {
-  void (async () => {
-    const { error } = await createNotification({
-      userId: channelId,
-      type: "new_subscriber",
-      actorId: subscriberId,
-    });
-    if (error) console.error("new_subscriber notification:", error);
-    void enqueuePush(channelId, "new_subscriber", subscriberId, null, null);
-  })();
-}
-
 /**
  * GET /api/subscriptions?channel_id=… — is the current viewer subscribed to this channel?
  * Reuses the same `get_channel_stats` RPC the profile page uses (returns `is_subscribed`),
@@ -40,7 +29,7 @@ export const loader = async ({ request }: { request: Request }) => {
   try {
     const url = new URL(request.url);
     const channelId = url.searchParams.get("channel_id");
-    if (!channelId) {
+    if (!isValidUUID(channelId)) {
       return data({ success: false }, { status: 400 });
     }
     if (!db) {
@@ -77,6 +66,9 @@ export const action = async ({ request }: { request: Request }) => {
     if (request.method !== "POST") {
       return data({ success: false, error: "Method not allowed" }, { status: 405 });
     }
+    if (!isSameOrigin(request)) {
+      return data({ success: false, error: "Forbidden" }, { status: 403 });
+    }
 
     const user = await isAuthenticated(request, ["id"]);
     if (!user?.id) {
@@ -86,12 +78,15 @@ export const action = async ({ request }: { request: Request }) => {
     if (!db) {
       return data({ success: false, error: "Database unavailable" }, { status: 500 });
     }
+    if (!(await checkInteractionRateLimit(request, user.id)).allowed) {
+      return data({ success: false, error: "Too many requests" }, { status: 429 });
+    }
 
     const body = await request.json();
     const { channel_id, action: actionType } = body;
 
-    if (!channel_id) {
-      return data({ success: false, error: "channel_id is required" }, { status: 400 });
+    if (!isValidUUID(channel_id)) {
+      return data({ success: false, error: "Invalid channel_id" }, { status: 400 });
     }
 
     // The file being watched when the subscribe happened. Optional, and only
@@ -121,10 +116,10 @@ export const action = async ({ request }: { request: Request }) => {
       const obj = parsed as Record<string, unknown>;
       trackSubscribe(obj.subscribed === true);
       if (shouldNotifyNewSubscription("toggle", obj)) {
-        fireNewSubscriberNotifications(channel_id, user.id);
+        void notify({ userId: channel_id, type: "new_subscriber", actorId: user.id, targetId: channel_id });
       } else if (obj.success === true && obj.subscribed === false) {
         // Unsubscribed: cancel any pending new-subscriber push.
-        void cancelPush(channel_id, "new_subscriber", user.id);
+        void undoNotification({ userId: channel_id, type: "new_subscriber", actorId: user.id, targetId: channel_id });
       }
       return data(parsed, { status: 200 });
     }
@@ -158,7 +153,7 @@ export const action = async ({ request }: { request: Request }) => {
       const obj = parsed as Record<string, unknown>;
       trackSubscribe(true);
       if (shouldNotifyNewSubscription("subscribe", obj)) {
-        fireNewSubscriberNotifications(channel_id, user.id);
+        void notify({ userId: channel_id, type: "new_subscriber", actorId: user.id, targetId: channel_id });
       }
       return data(parsed, { status: 200 });
     }
@@ -174,7 +169,7 @@ export const action = async ({ request }: { request: Request }) => {
       }
 
       // Cancel any pending new-subscriber push from a just-undone subscribe.
-      void cancelPush(channel_id, "new_subscriber", user.id);
+      void undoNotification({ userId: channel_id, type: "new_subscriber", actorId: user.id, targetId: channel_id });
       trackSubscribe(false);
       const parsed = typeof result === "string" ? JSON.parse(result) : result;
       return data(parsed, { status: 200 });

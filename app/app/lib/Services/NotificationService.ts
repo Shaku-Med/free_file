@@ -1,54 +1,51 @@
 import db from "~/lib/Database/supabase";
+import { startPushFlusher } from "~/lib/Services/PushQueue.server";
+import type { NotificationType } from "~/lib/notifications/notifications";
 
-/** Default: notifications expire after this many days (for cron cleanup). */
+/** Upload notifications, written by uploadNotifications.server, expire after this many days. */
 export const NOTIFICATION_EXPIRY_DAYS = 90;
 
-export type NotificationType =
-  | "file_like"
-  | "file_comment"
-  | "comment_reply"
-  | "comment_like"
-  | "comment_mention"
-  | "new_subscriber"
-  // System notifications about the viewer's own upload. Written by
-  // uploadNotifications.server, which bypasses the self-notify guard below.
-  | "upload_ready"
-  | "upload_failed";
-
-export interface CreateNotificationInput {
+interface Activity {
   userId: string;
   type: NotificationType;
   actorId: string;
-  fileId?: string | null;
-  commentId?: string | null;
+  /** What it is about: the video, the comment or the channel. Everyone who acts on it shares one notification. */
+  targetId: string;
 }
 
-function getExpiresAt(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + NOTIFICATION_EXPIRY_DAYS);
-  return d.toISOString();
+async function callRpc(name: string, args: Record<string, string | null>): Promise<void> {
+  if (!db) return;
+  try {
+    const { error } = await db.rpc(name, args);
+    if (error) console.error(`[notifications] ${name}:`, error.message);
+  } catch (e) {
+    console.error(`[notifications] ${name}:`, e instanceof Error ? e.message : e);
+  }
 }
 
 /**
- * Create a notification. Skips if recipient is the same as actor (no self-notify).
- * Sets expires_at for cron cleanup.
+ * Tells someone about activity. It joins the unread notification about the same
+ * thing if there is one, and the phone alert follows from that row, spaced out
+ * by the database (calm_notifications.sql). Never throws.
  */
-export async function createNotification(input: CreateNotificationInput): Promise<{ error: string | null }> {
-  if (!db) return { error: "Database not initialized" };
-  if (input.userId === input.actorId) return { error: null };
-
-  const { error } = await db.from("notifications").insert({
-    user_id: input.userId,
-    type: input.type,
-    actor_id: input.actorId,
-    file_id: input.fileId ?? null,
-    comment_id: input.commentId ?? null,
-    expires_at: getExpiresAt(),
+export async function notify({ userId, type, actorId, targetId, fileId, commentId }: Activity & {
+  fileId?: string | null;
+  commentId?: string | null;
+}): Promise<void> {
+  if (userId === actorId) return;
+  startPushFlusher();
+  await callRpc("add_notification", {
+    p_user: userId,
+    p_type: type,
+    p_actor: actorId,
+    p_target: targetId,
+    p_file: fileId ?? null,
+    p_comment: commentId ?? null,
   });
+}
 
-  if (error) {
-    console.error("createNotification error:", error);
-    return { error: error.message };
-  }
-  return { error: null };
+/** Takes an unlike or unsubscribe back out, along with an alert that hasn't gone yet. */
+export async function undoNotification({ userId, type, actorId, targetId }: Activity): Promise<void> {
+  if (userId === actorId) return;
+  await callRpc("remove_notification", { p_user: userId, p_type: type, p_actor: actorId, p_target: targetId });
 }

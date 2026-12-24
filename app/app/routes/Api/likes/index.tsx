@@ -1,8 +1,8 @@
 import { isAuthenticated } from "~/lib/Security/Password";
 import db from "~/lib/Database/supabase";
 import { isValidFileId } from "~/lib/Security/inputValidation";
-import { createNotification } from "~/lib/Services/NotificationService";
-import { enqueuePush, cancelPush } from "~/lib/Services/PushQueue.server";
+import { notify, undoNotification } from "~/lib/Services/NotificationService";
+import { isSameOrigin } from "~/lib/Security/sameOrigin.server";
 import { checkInteractionRateLimit } from "~/routes/Api/fun/personalizationRateLimit";
 import { recordFileTaste } from "~/lib/Services/taste.server";
 import { parsePlaybackPosition, recordActionPosition } from "~/lib/Services/actionPosition.server";
@@ -30,6 +30,7 @@ export const loader = async ({ request }: { request: Request }) => {
 
 export const action = async ({ request }: { request: Request }) => {
   try {
+    if (!isSameOrigin(request)) return toJson({ error: "Forbidden" }, 403);
     const user = await isAuthenticated(request, ['id']);
     if (!user?.id) return toJson({ error: "Unauthorized" }, 401);
     if (!db) return toJson({ error: "Database not initialized" }, 500);
@@ -59,18 +60,11 @@ export const action = async ({ request }: { request: Request }) => {
         likedCategories = fileRow.categories.filter((c: unknown): c is string => typeof c === 'string');
       }
       if (fileRow?.owner_id) {
-        await createNotification({
-          userId: fileRow.owner_id,
-          type: 'file_like',
-          actorId: user.id,
-          fileId,
-        });
-        void enqueuePush(fileRow.owner_id, 'file_like', user.id, fileId);
+        void notify({ userId: fileRow.owner_id, type: 'file_like', actorId: user.id, targetId: fileId, fileId });
       }
     } else if (!liked && db) {
-      // Unlike within the debounce window cancels the not-yet-sent push.
       const { data: fileRow } = await db.from('files').select('owner_id').eq('id', fileId).maybeSingle();
-      if (fileRow?.owner_id) void cancelPush(fileRow.owner_id, 'file_like', user.id, fileId);
+      if (fileRow?.owner_id) void undoNotification({ userId: fileRow.owner_id, type: 'file_like', actorId: user.id, targetId: fileId });
     }
     return toJson({
       success: true,
