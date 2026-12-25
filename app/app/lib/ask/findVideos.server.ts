@@ -12,6 +12,10 @@ const MAX_SPOKEN_FOUND = 24;
 /** What stays on the list from earlier answers when the question isn't clearly about them. */
 const KEEP_SHOWN = 4;
 const SPEECH_TIMEOUT_MS = 3000;
+/** As GoUpload writes them. */
+const MAX_SEARCHES = 3;
+const MAX_SEARCH_CHARS = 60;
+const PLAN_TIMEOUT_MS = 5000;
 export const UNIQUE_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const CARD_COLUMNS =
   'id, unique_id, created_at, filename, file_type, is_adult, owner_id, is_public, file_title, file_description, view_count, ' +
@@ -78,6 +82,40 @@ function toFound(row: Row, spoken?: Said): Found {
   };
 }
 
+/** Asks GoUpload, on the private side. null whenever it can't answer. */
+async function askGoUpload(path: string, body: Record<string, unknown>, timeout: number): Promise<Row | null> {
+  const base = (process.env.UPLOAD_SERVER_URL || process.env.GO_UPLOAD_URL || '').replace(/\/$/, '');
+  const secret = process.env.UPLOAD_WEBHOOK_SECRET;
+  if (!base || !secret) return null;
+  try {
+    const res = await fetch(`${base}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Webhook-Secret': secret },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeout),
+    });
+    return res.ok ? ((await res.json()) as Row) : null;
+  } catch (e) {
+    console.warn(`[ask] ${path}:`, e instanceof Error ? e.message : e);
+    return null;
+  }
+}
+
+/**
+ * What to search for, as the model reads the message and the chat: typos fixed
+ * and "another one like that" spelled out. Empty when it needs no new search,
+ * null when there is no plan and the message's own words have to do.
+ */
+export async function planSearches(userId: string, question: string, conversationId?: string): Promise<string[] | null> {
+  const plan = await askGoUpload('/internal/ask/plan', { userId, question, conversationId }, PLAN_TIMEOUT_MS);
+  if (!Array.isArray(plan?.searches)) return null;
+  return plan.searches
+    .filter((q: unknown): q is string => typeof q === 'string')
+    .map((q: string) => oneLine(q))
+    .filter((q: string) => q && q.length <= MAX_SEARCH_CHARS)
+    .slice(0, MAX_SEARCHES);
+}
+
 async function run(query: string): Promise<Row[]> {
   if (!query) return [];
   // Searched as a guest on purpose: the answer may be shared with anyone who
@@ -97,25 +135,15 @@ async function run(query: string): Promise<Row[]> {
  */
 async function searchSpeech(question: string, words: string[], found: string[]): Promise<Map<string, Said>> {
   const said = new Map<string, Said>();
-  const base = (process.env.UPLOAD_SERVER_URL || process.env.GO_UPLOAD_URL || '').replace(/\/$/, '');
-  const secret = process.env.UPLOAD_WEBHOOK_SECRET;
-  if (!base || !secret) return said;
-  try {
-    const res = await fetch(`${base}/internal/ask/captions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Webhook-Secret': secret },
-      body: JSON.stringify({ question, words: words.map((w) => w.slice(0, 40)), found }),
-      signal: AbortSignal.timeout(SPEECH_TIMEOUT_MS),
-    });
-    if (!res.ok) return said;
-    const { videos } = (await res.json()) as { videos?: Row[] };
-    for (const v of Array.isArray(videos) ? videos : []) {
-      if (typeof v?.id === 'string' && UNIQUE_ID_RE.test(v.id) && typeof v.said === 'string') {
-        said.set(v.id, { said: v.said, at: Math.max(0, Number(v.at) || 0) });
-      }
+  const answer = await askGoUpload(
+    '/internal/ask/captions',
+    { question, words: words.map((w) => w.slice(0, 40)), found },
+    SPEECH_TIMEOUT_MS,
+  );
+  for (const v of Array.isArray(answer?.videos) ? answer.videos : []) {
+    if (typeof v?.id === 'string' && UNIQUE_ID_RE.test(v.id) && typeof v.said === 'string') {
+      said.set(v.id, { said: v.said, at: Math.max(0, Number(v.at) || 0) });
     }
-  } catch (e) {
-    console.warn('[ask] captions:', e instanceof Error ? e.message : e);
   }
   return said;
 }
@@ -147,16 +175,28 @@ async function loadPublic(ids: string[]): Promise<Row[]> {
  * meaning, the keywords find them by name and the captions by what is said; the
  * lists are dealt together. previous is the question before and shown the videos
  * already on screen, for follow ups like "any newer ones?" and "why those?".
+ * plan is what planSearches said to search for in place of the message's own
+ * words; an empty one leaves just the videos on screen.
  */
-export async function findVideos(question: string, previous?: string, shown: string[] = []): Promise<Found[]> {
-  let words = keywords(question);
-  const pointsBack = words.length < 3 || POINTS_BACK.test(question);
+export async function findVideos(
+  question: string,
+  previous?: string,
+  shown: string[] = [],
+  plan: string[] | null = null,
+): Promise<Found[]> {
+  const planned = !!plan?.length;
+  const onlyShown = plan?.length === 0 && shown.length > 0;
+  let words = keywords(planned ? plan.join(' ') : question);
+  const pointsBack = !planned && (words.length < 3 || POINTS_BACK.test(question));
   if (previous && pointsBack) words = [...new Set([...words, ...keywords(previous)])].slice(0, MAX_KEYWORDS);
-  const sentence = oneLine(question).slice(0, 200);
-  const [byName, byMeaning, onScreen] = await Promise.all([run(words.join(' or ')), run(sentence), loadPublic(shown)]);
-  const known = new Set([...onScreen, ...byName, ...byMeaning].map((row) => String(row.unique_id)));
+  const sentence = planned ? plan[0] : oneLine(question).slice(0, 200);
+  // Each search runs by itself, since a typo or another ending is only forgiven
+  // when every word fits the title.
+  const queries = onlyShown ? [] : [...new Set([words.join(' or '), ...(planned ? plan : [sentence])])];
+  const [onScreen, ...lists] = await Promise.all([loadPublic(shown), ...queries.map(run)]);
+  const known = new Set([...onScreen, ...lists.flat()].map((row) => String(row.unique_id)));
   const said = await searchSpeech(sentence, words, [...known].slice(0, MAX_SPOKEN_FOUND));
-  const bySpeech = await loadPublic([...said.keys()].filter((id) => !known.has(id)));
+  if (!onlyShown) lists.splice(1, 0, await loadPublic([...said.keys()].filter((id) => !known.has(id))));
 
   const rows = new Map<string, Row>();
   const add = (row?: Row) => {
@@ -166,8 +206,8 @@ export async function findVideos(question: string, previous?: string, shown: str
     }
   };
   if (pointsBack) onScreen.forEach(add);
-  for (let i = 0; i < Math.max(byName.length, byMeaning.length, bySpeech.length); i++) {
-    [byName[i], bySpeech[i], byMeaning[i]].forEach(add);
+  for (let i = 0; i < Math.max(0, ...lists.map((list) => list.length)); i++) {
+    lists.forEach((list) => add(list[i]));
   }
   const last = new Set(pointsBack ? [] : onScreen.slice(0, KEEP_SHOWN).map((row) => row.unique_id));
   onScreen.forEach(add);

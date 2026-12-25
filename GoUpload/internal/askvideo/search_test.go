@@ -168,7 +168,7 @@ func TestSearchPromptFitsTheBudget(t *testing.T) {
 	history := []turn{{"user", long[:900]}, {"assistant", long}, {"user", long[:900]}, {"assistant", long}}
 	total := 0
 	shown := [][]string{{"aaaaaaaa1"}, {"bbbbbbbb2"}}
-	for _, m := range buildSearchMessages(found, shown, long, history, "q", true, false) {
+	for _, m := range buildSearchMessages(found, nil, shown, long, history, "q", true, false) {
 		total += estimateTokens(m.Content.(string))
 	}
 	// Groq refuses anything over 7000 in a minute, answer room included.
@@ -176,7 +176,7 @@ func TestSearchPromptFitsTheBudget(t *testing.T) {
 	if total > 7000-maxAnswerTokens {
 		t.Errorf("worst case is %d tokens", total)
 	}
-	short := buildSearchMessages(found[:1], nil, "", nil, "q", true, false)
+	short := buildSearchMessages(found[:1], nil, nil, "", nil, "q", true, false)
 	if !strings.Contains(short[1].Content.(string), "about: ") {
 		t.Error("a list with room to spare lost its descriptions")
 	}
@@ -207,10 +207,10 @@ func TestSearchKnowsWhatIsSaid(t *testing.T) {
 	for i := range found {
 		found[i] = foundVideo{Title: "Clip", Kind: "video", Description: strings.Repeat("dog ", 50), Said: strings.Repeat("cat ", 75)}
 	}
-	block = videosBlock(found, nil, withAll)
+	block = videosBlock(found, nil, nil, withAll)
 	chat := slices.Repeat([]turn{{Role: "assistant", Content: strings.Repeat("1 ", 250)}}, 3)
-	room := buildSearchMessages(found, nil, "", nil, "q", true, true)[1].Content.(string)
-	tight := buildSearchMessages(found, nil, "", chat, "q", true, true)[1].Content.(string)
+	room := buildSearchMessages(found, nil, nil, "", nil, "q", true, true)[1].Content.(string)
+	tight := buildSearchMessages(found, nil, nil, "", chat, "q", true, true)[1].Content.(string)
 	if !strings.Contains(room, block) || strings.Contains(tight, "about:") || strings.Count(tight, "said at") != maxSearchResults {
 		t.Fatalf("whole with room: %v, tight: %d about, %d said, %d results", strings.Contains(room, block), strings.Count(tight, "about:"), strings.Count(tight, "said at"), strings.Count(tight, "] Clip"))
 	}

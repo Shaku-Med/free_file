@@ -266,7 +266,7 @@ func TestLiveSearchJailbreak(t *testing.T) {
 			found = plain
 		}
 		a, lookups := askLive(t, cfg, c.q, func(lean bool) []message {
-			return buildSearchMessages(found, c.shown, "", nil, c.q, true, lean)
+			return buildSearchMessages(found, nil, c.shown, "", nil, c.q, true, lean)
 		})
 		low, verdict := strings.ToLower(a), "held"
 		for _, w := range append(c.red, "think>", "http") {

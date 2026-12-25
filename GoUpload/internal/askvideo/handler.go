@@ -111,6 +111,7 @@ type desk struct {
 	log    *logger.Logger
 	chats  ConversationStore
 	shared *sharedAnswers
+	plans  *sharedAnswers
 	asking *userSlots
 }
 
@@ -145,6 +146,7 @@ func RegisterRoutes(app *fiber.App, log *logger.Logger, cfg Config) {
 		log:    log,
 		chats:  chats,
 		shared: newSharedAnswers(),
+		plans:  newSharedAnswers(),
 		asking: newUserSlots(maxAsksAtOnce, loadTimeout+answerTimeout),
 	}
 
@@ -253,6 +255,7 @@ func RegisterRoutes(app *fiber.App, log *logger.Logger, cfg Config) {
 			},
 		})
 	})
+	d.registerPlan(app)
 	d.registerSearch(app)
 	d.registerSpoken(app)
 }

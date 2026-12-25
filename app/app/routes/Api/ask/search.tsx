@@ -1,5 +1,5 @@
 import { ASK_MESSAGES } from '~/lib/askMessages';
-import { findVideos, UNIQUE_ID_RE } from '~/lib/ask/findVideos.server';
+import { findVideos, planSearches, UNIQUE_ID_RE } from '~/lib/ask/findVideos.server';
 import { askJson, cleanText, openAsk, readQuestion, relayAsk } from '~/lib/ask/relay.server';
 import { MAX_SHOWN } from '~/lib/ask/types';
 import { rateLimiter } from '~/routes/Auth/fun/rateLimit.server';
@@ -27,9 +27,10 @@ function parseBody(body: Record<string, unknown>) {
 }
 
 /**
- * POST /api/ask/search: a signed-in viewer asks the Ask search page. The search
- * runs here and the model gets the titles as text, by number. It never touches
- * the database, and the cards come from this search, not from the model.
+ * POST /api/ask/search: a signed-in viewer asks the Ask search page. The model
+ * says what words to search for, the search runs here, and the model gets the
+ * titles as text, by number. It never touches the database, and the cards come
+ * from this search, not from the model.
  */
 export const action = async ({ request }: { request: Request }) => {
   try {
@@ -38,7 +39,8 @@ export const action = async ({ request }: { request: Request }) => {
     const { question, conversationId, previous, shown } = open.body;
     const day = await rateLimiter.checkLimit(open.userId, 'ask-search-day', SEARCHES_PER_DAY, DAY_MS, 0);
     if (!day.allowed) return askJson({ error: ASK_MESSAGES.dailyCap }, 429);
-    const found = await findVideos(question, previous, shown);
+    const plan = await planSearches(open.userId, question, conversationId);
+    const found = await findVideos(question, previous, shown, plan);
     const results = found.map(({ card, description, said, at }) => ({
       id: card.unique_id,
       title: card.title,
@@ -51,7 +53,13 @@ export const action = async ({ request }: { request: Request }) => {
       // Left out when there are none, which an older GoUpload accepts too.
       ...(said ? { said, at } : {}),
     }));
-    return await relayAsk(request, open, '/internal/ask/search', { question, conversationId, results }, [
+    return await relayAsk(request, open, '/internal/ask/search', {
+      question,
+      conversationId,
+      results,
+      // Only when there is a plan, so a GoUpload without that step never sees it.
+      ...(plan?.length ? { searched: plan } : {}),
+    }, [
       { t: 'v', videos: found.map((f) => f.card) },
     ]);
   } catch (e) {

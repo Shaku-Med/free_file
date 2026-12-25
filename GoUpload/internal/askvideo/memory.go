@@ -39,6 +39,8 @@ type conversation struct {
 	// Shown holds the ids of the videos the search page's last answers put on
 	// screen, newest answer first.
 	Shown [][]string `json:"p,omitempty"`
+	// Bare is set when the search page's last answer showed no videos.
+	Bare bool `json:"b,omitempty"`
 }
 
 type ConversationStore interface {
