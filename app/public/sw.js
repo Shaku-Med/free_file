@@ -1,56 +1,40 @@
-/* Service worker for Web Push – handle push and notification click */
+/* Shows phone and desktop alerts, and opens the right page when one is tapped. */
 
-self.addEventListener("install", function () {
-  self.skipWaiting();
-});
+self.addEventListener("install", () => self.skipWaiting());
 
-self.addEventListener("activate", function (event) {
-  event.waitUntil(self.clients.claim());
-});
+self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
-self.addEventListener("push", function (event) {
-  console.log("[SW] Push event received");
-  let payload = { title: "Memories", body: "", url: "/" };
-  if (event.data) {
-    try {
-      payload = { ...payload, ...event.data.json() };
-      console.log("[SW] Push payload:", JSON.stringify(payload));
-    } catch (_) {
-      payload.body = event.data.text();
-      console.log("[SW] Push payload (text):", payload.body);
-    }
-  } else {
-    console.log("[SW] Push event has no data");
+self.addEventListener("push", (event) => {
+  let payload = {};
+  try {
+    payload = event.data?.json() ?? {};
+  } catch {
+    // An alert that can't be read still has to show something.
   }
-  const options = {
-    body: payload.body || payload.title,
-    icon: "/logo.svg",
-    badge: "/logo.svg",
-    data: { url: payload.url || "/" },
-    tag: payload.tag || "memories-" + Date.now(),
-    renotify: true,
-  };
+  const tag = payload.tag || `memories-${Date.now()}`;
   event.waitUntil(
-    self.registration.showNotification(payload.title, options).then(function () {
-      console.log("[SW] Notification shown successfully");
-    }).catch(function (err) {
-      console.error("[SW] Failed to show notification:", err);
-    })
+    self.registration.showNotification(payload.title || "Memories", {
+      body: payload.body || "You have a new notification",
+      icon: "/logo.svg",
+      badge: "/logo.svg",
+      data: { url: payload.url || "/" },
+      // The same tag takes the older alert's place instead of stacking up.
+      tag,
+      renotify: !payload.quiet,
+    }),
   );
 });
 
-self.addEventListener("notificationclick", function (event) {
+self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = event.notification.data?.url || "/";
+  const target = new URL(event.notification.data?.url || "/", self.location.origin);
+  const url = target.origin === self.location.origin ? target.href : self.location.origin;
   event.waitUntil(
-    clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (clientList) {
-      for (const client of clientList) {
-        if (client.url.includes(self.location.origin) && "focus" in client) {
-          client.navigate(url);
-          return client.focus();
-        }
-      }
-      if (clients.openWindow) return clients.openWindow(self.location.origin + (url.startsWith("/") ? url : "/" + url));
-    })
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+      const open = windows.find((w) => new URL(w.url).origin === self.location.origin);
+      if (!open) return self.clients.openWindow(url);
+      open.navigate(url);
+      return open.focus();
+    }),
   );
 });

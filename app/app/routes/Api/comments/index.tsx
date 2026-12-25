@@ -4,8 +4,7 @@ import { checkCommentPostRateLimit } from "~/routes/Api/fun/personalizationRateL
 import db from "~/lib/Database/supabase";
 import { isStillProcessing } from "~/lib/files/uploadStatus";
 import { commentService, type CreateCommentInput } from "~/lib/Services/CommentService";
-import { createNotification } from "~/lib/Services/NotificationService";
-import { enqueuePush } from "~/lib/Services/PushQueue.server";
+import { notifyAboutComment } from "~/lib/Services/commentNotifications.server";
 import { isValidFileId, sanitizeCommentContent, validateInteger } from "~/lib/Security/inputValidation";
 import { assertSafeRequest } from "~/lib/Security/requestGuard.server";
 import { isSameOrigin } from "~/lib/Security/sameOrigin.server";
@@ -343,57 +342,13 @@ export const action = async ({ request }: { request: Request }) => {
       }
 
       const comment = result.data!;
-      if (db) {
-        if (parentId) {
-          const { data: parentRow } = await db.from('comments').select('user_id').eq('id', parentId).maybeSingle();
-          if (parentRow?.user_id) {
-            await createNotification({
-              userId: parentRow.user_id,
-              type: 'comment_reply',
-              actorId: user.id,
-              fileId,
-              commentId: comment.id,
-            });
-            void enqueuePush(parentRow.user_id, 'comment_reply', user.id, fileId, null);
-          }
-        } else {
-          const { data: fileRow } = await db.from('files').select('owner_id').eq('id', fileId).maybeSingle();
-          if (fileRow?.owner_id) {
-            await createNotification({
-              userId: fileRow.owner_id,
-              type: 'file_comment',
-              actorId: user.id,
-              fileId,
-              commentId: comment.id,
-            });
-            void enqueuePush(fileRow.owner_id, 'file_comment', user.id, fileId, null);
-          }
-        }
-        if (hasText && sanitizedContent) {
-          const mentionRegex = /@([\w.-]+)/g;
-          const usernames = new Set<string>();
-          let m: RegExpExecArray | null;
-          while ((m = mentionRegex.exec(sanitizedContent)) !== null) usernames.add(m[1]);
-          if (usernames.size > 0) {
-            const { data: mentionedUsers } = await db
-              .from('users')
-              .select('id')
-              .in('username', [...usernames]);
-            for (const row of mentionedUsers ?? []) {
-              if (row.id !== user.id) {
-                await createNotification({
-                  userId: row.id,
-                  type: 'comment_mention',
-                  actorId: user.id,
-                  fileId,
-                  commentId: comment.id,
-                });
-                void enqueuePush(row.id, 'comment_mention', user.id, fileId, null);
-              }
-            }
-          }
-        }
-      }
+      void notifyAboutComment({
+        actorId: user.id,
+        fileId,
+        commentId: comment.id,
+        parentId: parentId || null,
+        text: hasText ? sanitizedContent : "",
+      });
 
       return toJson({ data: comment, success: true });
     }

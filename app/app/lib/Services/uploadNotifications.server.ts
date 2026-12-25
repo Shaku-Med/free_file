@@ -133,7 +133,7 @@ function pickTitle(fileTitle: unknown, fileName: unknown): string {
 }
 
 /**
- * Written straight to the table rather than through createNotification, which
+ * Written straight to the table rather than through notify(), which
  * drops any notification whose actor is its recipient. That guard is right for
  * social events and wrong here: this one comes from the system, and actor_id
  * is NOT NULL with a foreign key, so the owner stands in for it.

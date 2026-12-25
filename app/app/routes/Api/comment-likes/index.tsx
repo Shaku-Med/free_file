@@ -1,8 +1,8 @@
 import { isAuthenticated } from "~/lib/Security/Password";
 import db from "~/lib/Database/supabase";
 import { isValidFileId } from "~/lib/Security/inputValidation";
-import { createNotification } from "~/lib/Services/NotificationService";
-import { enqueuePush, cancelPush } from "~/lib/Services/PushQueue.server";
+import { notify, undoNotification } from "~/lib/Services/NotificationService";
+import { checkInteractionRateLimit } from "~/routes/Api/fun/personalizationRateLimit";
 import { assertSafeRequest } from "~/lib/Security/requestGuard.server";
 import { isSameOrigin } from "~/lib/Security/sameOrigin.server";
 import { getCookie } from "~/lib/Security/Token";
@@ -204,6 +204,10 @@ export const action = async ({ request }: { request: Request }) => {
       return toJson({ error: "Method not allowed" }, 405);
     }
 
+    if (!(await checkInteractionRateLimit(request, user.id)).allowed) {
+      return toJson({ error: "Too many requests" }, 429);
+    }
+
     const cookieValue = getCookie("c_user", request.headers);
     if (!cookieValue) return toJson({ error: "Unauthorized" }, 401);
     const bodyReader = await readBodyForSigning(request);
@@ -240,13 +244,7 @@ export const action = async ({ request }: { request: Request }) => {
         .eq("id", commentId)
         .maybeSingle();
       if (ownerRow?.user_id) {
-        void cancelPush(
-          ownerRow.user_id,
-          "comment_like",
-          user.id,
-          ownerRow.file_id ?? fileId,
-          commentId,
-        );
+        void undoNotification({ userId: ownerRow.user_id, type: "comment_like", actorId: user.id, targetId: commentId });
       }
       return toJson({ liked: false, success: true });
     }
@@ -260,20 +258,14 @@ export const action = async ({ request }: { request: Request }) => {
     await db.from("comment_likes").insert([{ user_id: user.id, comment_id: commentId }]);
 
     if (commentRow?.user_id) {
-      await createNotification({
+      void notify({
         userId: commentRow.user_id,
         type: "comment_like",
         actorId: user.id,
+        targetId: commentId,
         fileId: commentRow.file_id ?? fileId,
         commentId,
       });
-      void enqueuePush(
-        commentRow.user_id,
-        "comment_like",
-        user.id,
-        commentRow.file_id ?? fileId,
-        commentId,
-      );
     }
 
     return toJson({ liked: true, success: true });

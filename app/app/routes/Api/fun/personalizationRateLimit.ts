@@ -148,6 +148,14 @@ export function checkInteractionRateLimit(request: Request, userId: string) {
   );
 }
 
+const NOTIFICATIONS_READ_MAX = 120;
+const NOTIFICATIONS_WRITE_MAX = 60;
+
+export function checkNotificationsRateLimit(userId: string, kind: 'read' | 'write') {
+  const max = kind === 'read' ? NOTIFICATIONS_READ_MAX : NOTIFICATIONS_WRITE_MAX;
+  return rateLimiter.checkLimit(userId, `api-notifications-${kind}`, max, 60 * 1000, 60 * 1000);
+}
+
 // Posting comments: each is a stored write + notifications/push. Cap to stop
 // comment-flooding / spam.
 const COMMENT_POST_MAX = 20;

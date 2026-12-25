@@ -1,10 +1,15 @@
+import { createHash } from "node:crypto";
+import type { RequestOptions } from "web-push";
 import db from "~/lib/Database/supabase";
-import type { NotificationType } from "./NotificationService";
 
 export interface PushPayload {
   title: string;
   body: string;
   url: string;
+  /** Alerts with the same tag replace each other on the phone. */
+  tag?: string;
+  /** Replaces the old one without another sound or buzz. */
+  quiet?: boolean;
 }
 
 let webpush: typeof import("web-push") | null = null;
@@ -30,137 +35,49 @@ async function ensureVapid(): Promise<boolean> {
   }
 }
 
+const TTL_SECONDS = 24 * 60 * 60;
+const MAX_DEVICES = 20;
+
 /**
- * Send a push notification to all subscriptions for the given user.
- * Cleans up expired/invalid subscriptions automatically.
+ * Sends an alert to every device the user turned alerts on for, and forgets
+ * devices that are gone.
  */
 export async function sendPushToUser(userId: string, payload: PushPayload): Promise<void> {
-  if (!db) {
-    console.warn("[Push] Database not available, skipping push");
-    return;
-  }
-  if (!(await ensureVapid()) || !webpush) {
-    console.warn("[Push] VAPID not ready, skipping push");
-    return;
-  }
+  if (!db || !(await ensureVapid()) || !webpush) return;
 
-  const { data: subs, error: subsError } = await db
+  const { data: subs, error } = await db
     .from("push_subscriptions")
     .select("endpoint, p256dh, auth")
-    .eq("user_id", userId);
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(MAX_DEVICES);
+  if (error) {
+    console.error("[push] subscriptions:", error.message);
+    return;
+  }
+  if (!subs?.length) return;
 
-  if (subsError) {
-    console.error("[Push] Failed to fetch subscriptions for user", userId, subsError.message);
-    return;
-  }
-  if (!subs?.length) {
-    console.log("[Push] No subscriptions found for user", userId);
-    return;
-  }
+  const options: RequestOptions = { TTL: TTL_SECONDS, urgency: payload.quiet ? "low" : "normal" };
+  // For a phone that is off: the push service keeps only the newest alert per
+  // topic. Hashed, since it travels unencrypted.
+  if (payload.tag) options.topic = createHash("sha256").update(payload.tag).digest("base64url").slice(0, 32);
 
   const body = JSON.stringify(payload);
-  console.log(`[Push] Sending to ${subs.length} subscription(s) for user ${userId}: "${payload.body}"`);
-
-  const results = await Promise.allSettled(
-    subs.map((sub: { endpoint: string; p256dh: string; auth: string }) =>
-      webpush!.sendNotification(
-        { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
-        body
-      )
-    )
+  const gone: string[] = [];
+  await Promise.all(
+    subs.map(async ({ endpoint, p256dh, auth }: { endpoint: string; p256dh: string; auth: string }) => {
+      try {
+        await webpush!.sendNotification({ endpoint, keys: { p256dh, auth } }, body, options);
+      } catch (e) {
+        const status = (e as { statusCode?: number }).statusCode;
+        if (status === 404 || status === 410) gone.push(endpoint);
+        else console.error("[push] send failed:", status ?? (e instanceof Error ? e.message : e));
+      }
+    }),
   );
 
-  // Log results and clean up expired subscriptions
-  const expiredEndpoints: string[] = [];
-  results.forEach((result, i) => {
-    if (result.status === "fulfilled") {
-      console.log(`[Push] Sent successfully to subscription ${i + 1}/${subs.length}`);
-    } else {
-      const err = result.reason;
-      const statusCode = err?.statusCode || err?.status;
-      console.error(`[Push] Failed to send to subscription ${i + 1}/${subs.length}:`, statusCode, err?.body || err?.message || err);
-
-      // 404 or 410 means the subscription is expired/invalid  remove it
-      if (statusCode === 404 || statusCode === 410) {
-        expiredEndpoints.push(subs[i].endpoint);
-      }
-    }
-  });
-
-  // Clean up expired subscriptions from DB
-  if (expiredEndpoints.length > 0) {
-    console.log(`[Push] Cleaning up ${expiredEndpoints.length} expired subscription(s)`);
-    await db
-      .from("push_subscriptions")
-      .delete()
-      .in("endpoint", expiredEndpoints)
-      .then(({ error }: { error: { message: string } | null }) => {
-        if (error) console.error("[Push] Failed to clean up expired subs:", error.message);
-        else console.log("[Push] Expired subscriptions removed");
-      });
+  if (gone.length) {
+    const { error: cleanupError } = await db.from("push_subscriptions").delete().in("endpoint", gone);
+    if (cleanupError) console.error("[push] cleanup:", cleanupError.message);
   }
-}
-
-function getMessage(type: NotificationType, actorName: string): string {
-  switch (type) {
-    case "file_like":
-      return `${actorName} liked your video`;
-    case "file_comment":
-      return `${actorName} commented on your video`;
-    case "comment_reply":
-      return `${actorName} replied to your comment`;
-    case "comment_like":
-      return `${actorName} liked your comment`;
-    case "comment_mention":
-      return `${actorName} mentioned you in a comment`;
-    case "new_subscriber":
-      return `${actorName} subscribed to your channel`;
-    default:
-      return `${actorName} sent you a notification`;
-  }
-}
-
-/**
- * Build payload and send push for an in-app notification.
- * Fetches actor username and file unique_id for the link.
- * Skips sending if recipient is the same as the actor (no self-notifications).
- */
-export async function sendPushForNotification(
-  recipientUserId: string,
-  type: NotificationType,
-  actorId: string,
-  fileId?: string | null,
-  commentId?: string | null
-): Promise<void> {
-  if (!db) return;
-
-  // Don't send push notifications to yourself
-  if (recipientUserId === actorId) {
-    console.log("[Push] Skipping self-notification for user", actorId);
-    return;
-  }
-
-  const [userResult, fileResult] = await Promise.all([
-    db.from("users").select("username").eq("id", actorId).maybeSingle(),
-    fileId ? db.from("files").select("unique_id").eq("id", fileId).maybeSingle() : Promise.resolve({ data: null }),
-  ]);
-  const actorName = userResult?.data?.username ?? "Someone";
-  let url = "/";
-  if (type === "new_subscriber") {
-    url = `/profile/${encodeURIComponent(actorName)}`;
-  } else {
-    const slug = fileResult?.data?.unique_id;
-    url = slug ? `/${slug}` : "/";
-    if (slug && commentId) {
-      url = `/${slug}?comment=${encodeURIComponent(commentId)}`;
-    }
-  }
-
-  console.log(`[Push] Sending "${type}" notification to user ${recipientUserId} from ${actorName}`);
-
-  await sendPushToUser(recipientUserId, {
-    title: "Memories",
-    body: getMessage(type, actorName),
-    url,
-  });
 }
