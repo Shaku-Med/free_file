@@ -36,49 +36,17 @@ function shouldHideFooter(pathname: string): boolean {
   return segments.length === 1;
 }
 
+const LINKS = [
+  { to: "/download", label: "Download" },
+  { to: "/features/incoming", label: "Roadmap" },
+  { to: "/community-guidelines", label: "Guidelines" },
+  { to: "/privacy", label: "Privacy" },
+  { to: "/terms", label: "Terms" },
+  { to: "/dmca", label: "DMCA" },
+];
+
 const linkClass =
-  "inline-block rounded-md text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
-
-const headingClass =
-  "text-[11px] font-semibold uppercase tracking-wider text-foreground/70";
-
-/** Grouped rather than one long row, so nine links stay scannable. */
-const FOOTER_SECTIONS: ReadonlyArray<{
-  heading: string;
-  links: ReadonlyArray<{ to: string; label: string }>;
-}> = [
-  {
-    heading: "Explore",
-    links: [
-      { to: "/", label: "Home" },
-      { to: "/subscriptions", label: "Subscriptions" },
-      { to: "/saved", label: "Saved" },
-    ],
-  },
-  {
-    heading: "Create",
-    links: [
-      { to: "/brozystudio", label: "Studio" },
-      { to: "/download", label: "Download" },
-      { to: "/features/incoming", label: "Roadmap" },
-    ],
-  },
-  {
-    heading: "Legal",
-    links: [
-      { to: "/privacy", label: "Privacy" },
-      { to: "/terms", label: "Terms" },
-      { to: "/dmca", label: "DMCA" },
-      { to: "/community-guidelines", label: "Guidelines" },
-    ],
-  },
-];
-
-const CONTACTS: ReadonlyArray<{ href: string; label: string }> = [
-  { href: "mailto:abuse@memories.brozy.org", label: "Report abuse" },
-  { href: "mailto:privacy@memories.brozy.org", label: "Privacy requests" },
-  { href: "mailto:dmca@memories.brozy.org", label: "Copyright" },
-];
+  "rounded-sm transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 const Footer = () => {
   const { pathname } = useLocation();
@@ -86,54 +54,22 @@ const Footer = () => {
   if (shouldHideFooter(pathname)) return null;
 
   return (
-    <footer className="mt-auto border-t border-border/60 bg-background">
-      {/* app_gutter rather than repeating the shell's four padding values. */}
-      <div className="app_gutter mx-auto w-full min-w-0 max-w-[1600px] py-10 sm:py-12">
-        <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))] lg:gap-8">
-          <div className="max-w-sm">
-            <Link
-              to="/"
-              className="inline-flex items-center gap-2.5 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Logo className="size-8 text-foreground" inkClassName="fill-background" />
-              <span className="text-base font-semibold tracking-tight text-foreground">
-                {SITE_NAME}
-              </span>
+    // Sticky past the end keeps it at the bottom of pages shorter than the screen.
+    <footer className="sticky top-full app_gutter pt-16">
+      <div className="flex flex-col gap-5 border-t border-border/60 py-6 text-sm text-muted-foreground lg:flex-row-reverse lg:items-center lg:justify-between">
+        <nav aria-label="Footer" className="flex flex-wrap gap-x-5 gap-y-3">
+          {LINKS.map(({ to, label }) => (
+            <Link key={to} to={to} className={linkClass}>
+              {label}
             </Link>
-            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-              Upload and share photos and videos your way. Keep things public,
-              private, or somewhere in between.
-            </p>
-          </div>
-
-          {FOOTER_SECTIONS.map((section) => (
-            <nav key={section.heading} aria-label={section.heading}>
-              <h2 className={headingClass}>{section.heading}</h2>
-              <ul className="mt-3 space-y-2">
-                {section.links.map(({ to, label }) => (
-                  <li key={to}>
-                    <Link to={to} className={linkClass}>
-                      {label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </nav>
           ))}
-        </div>
-
-        <div className="mt-10 flex flex-col gap-3 border-t border-border/50 pt-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-          <p>
-            © {new Date().getFullYear()} {SITE_NAME}
-          </p>
-          <div className="flex flex-wrap gap-x-4 gap-y-1">
-            {CONTACTS.map(({ href, label }) => (
-              <a key={href} href={href} className={linkClass}>
-                {label}
-              </a>
-            ))}
-          </div>
-        </div>
+          <a href="mailto:abuse@memories.brozy.org" className={linkClass}>
+            Report abuse
+          </a>
+        </nav>
+        <p className="flex items-center gap-2">
+          <Logo bare className="size-5 text-primary" />© {new Date().getFullYear()} {SITE_NAME}
+        </p>
       </div>
     </footer>
   );
