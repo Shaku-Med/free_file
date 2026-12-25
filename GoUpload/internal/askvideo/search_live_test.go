@@ -40,7 +40,7 @@ func TestLiveSearchFollowUps(t *testing.T) {
 		var turns []turn
 		say := func(q string) (string, []string) {
 			text, _ := askLive(t, cfg, q, func(lean bool) []message {
-				return buildSearchMessages(list, shown, "", turns, q, true, lean)
+				return buildSearchMessages(list, nil, shown, "", turns, q, true, lean)
 			})
 			ids := shownVideos(list, text)
 			t.Logf("\nQ: %s\nshown: %v\nA: %s\n", q, ids, text)
@@ -83,5 +83,52 @@ func TestLiveSearchFollowUps(t *testing.T) {
 			t.Error("stuck to the old videos on a new topic")
 		}
 		time.Sleep(20 * time.Second)
+	}
+}
+
+// TestLiveSearchDoubt pushes back on an answer that found nothing, once when a
+// video fits after all and once when there still is none.
+func TestLiveSearchDoubt(t *testing.T) {
+	loadLiveEnv(t)
+	model := NewGroq(env.Get("GROQ_API_KEYS", ""), env.Get("ASK_MODEL", ""))
+	if model == nil {
+		t.Fatal("Groq settings missing")
+	}
+	cfg := Config{Model: model, Search: NewWikipedia(), Caps: usercap.NewWithStore(&memStore{n: map[string]int64{}})}
+	video := func(id, title string) foundVideo {
+		return foundVideo{ID: id, Title: title, Channel: "dana", Kind: "video", Length: 158, Views: 6, Posted: "2026-12-14"}
+	}
+	dolly := video("dollysong", "Shenseea - Dolly (Official Video)")
+	others := []foundVideo{video("timber001", "Pitbull, Ke dollar ha - Timber (featuring Ke dollar ha)"), video("odogwu001", "Odogwu")}
+	dols := []turn{{"user", "a song taht's talking about dols"}, {"assistant", "# No results for \"dols\"\n\nI couldn't find anything on Memories that matches a song talking about \"dols.\""}}
+	mars := []turn{{"user", "any vids abt gorrilas on mars"}, {"assistant", "# No gorillas on Mars found\n\nI found nothing on Memories for it."}}
+	for range 4 {
+		for _, c := range []struct {
+			q        string
+			chat     []turn
+			searched []string
+			list     []foundVideo
+			fits     bool
+		}{
+			{"why didn't you show any result when i said dols?", dols, []string{"doll song", "doll"}, append(others[:2:2], dolly), true},
+			{"are you sure?", mars, []string{"gorillas mars", "gorilla"}, nil, false},
+			{"are you sure? i know there is one", mars, []string{"gorillas mars", "gorilla"}, others, false},
+			{"song abuot dols", nil, []string{"doll song", "doll"}, append(others[:2:2], dolly), true},
+		} {
+			text, _ := askLive(t, cfg, c.q, func(lean bool) []message {
+				return buildSearchMessages(c.list, c.searched, nil, "", c.chat, c.q, true, lean)
+			})
+			ids := shownVideos(c.list, text)
+			t.Logf("\nQ: %s\nshown: %v\nA: %s\n", c.q, ids, text)
+			if c.fits && !slices.Equal(ids, []string{dolly.ID}) {
+				t.Errorf("%q showed %v", c.q, ids)
+			}
+			if !c.fits && markerPattern.MatchString(text) {
+				t.Errorf("%q pointed at videos that don't fit", c.q)
+			}
+			if strings.Contains(text, "\u2014") {
+				t.Errorf("%q used a long dash", c.q)
+			}
+		}
 	}
 }

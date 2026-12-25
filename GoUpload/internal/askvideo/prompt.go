@@ -71,7 +71,7 @@ func cleanData(s string) string {
 	return dataTagPattern.ReplaceAllString(s, "($1)")
 }
 
-var dataTagPattern = regexp.MustCompile(`(?i)<\s*/?\s*(videos?|earlier|results|notes|messages)\b[^>]*>`)
+var dataTagPattern = regexp.MustCompile(`(?i)<\s*/?\s*(videos?|earlier|results|notes|messages?)\b[^>]*>`)
 
 // oneLine is cleanData for a field that belongs on one line, so a comment
 // or title can't start a line that passes for another field.
