@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
 import { Link } from "react-router";
-import { AtSign, CircleCheck, Heart, MessageCircle, Reply, ThumbsUp, TriangleAlert, UserPlus } from "lucide-react";
+import { AtSign, CircleCheck, Heart, MessageCircle, Play, Reply, ThumbsUp, TriangleAlert, UserPlus } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "~/components/ui/avatar";
 import { cn } from "~/lib/utils";
 import { formatTimeAgo } from "~/lib/formatTimeAgo";
@@ -25,6 +25,7 @@ const ICONS: Record<NotificationType, typeof Heart> = {
   comment_like: ThumbsUp,
   comment_mention: AtSign,
   new_subscriber: UserPlus,
+  channel_upload: Play,
   upload_ready: CircleCheck,
   upload_failed: TriangleAlert,
 };
@@ -67,14 +68,14 @@ export default function NotificationRow({ group, onRead, className, onClick, ...
   group: NotificationGroup;
   onRead: (ids: string[]) => void;
 } & Omit<ComponentProps<typeof Link>, "to" | "children">) {
-  const { latest, people, count, unreadIds } = group;
+  const { latest, people, count, uploads, unreadIds } = group;
   const { type, file } = latest;
   const unread = unreadIds.length > 0;
-  const label = notificationLabel(type, Boolean(file?.file_type?.startsWith("image/")));
+  const label = notificationLabel(type, Boolean(file?.file_type?.startsWith("image/")), uploads);
   return (
     <Link
       {...rest}
-      to={linkFor({ type, username: people[0]?.username, slug: file?.unique_id, commentId: latest.comment_id })}
+      to={linkFor({ type, username: people[0]?.username, slug: file?.unique_id, commentId: latest.comment_id, uploads })}
       onClick={(e) => {
         onRead(unreadIds);
         onClick?.(e);
