@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { useNavigate } from "react-router";
-import { BellRing, CircleHelp, Fingerprint, Monitor, Moon, Sun, Trash2, ArrowUpCircle } from "lucide-react";
+import { Link, useNavigate } from "react-router";
+import { BellRing, ChevronRight, CircleHelp, Fingerprint, Monitor, Moon, Sun, Trash2, ArrowUpCircle, Users } from "lucide-react";
 import { usePushNotifications } from "~/lib/hooks/usePushNotifications";
 import { useStandalone } from "~/lib/hooks/useStandalone";
 import { useWindapp } from "~/lib/hooks/useWindapp";
@@ -551,9 +551,8 @@ const SettingsPage = () => {
             )}
           </SettingsSection>
 
-          {!isWindapp ? (
           <SettingsSection title="Notifications">
-            {push.supported ? (
+            {isWindapp ? null : push.supported ? (
               <div className="flex items-start justify-between gap-4 py-1">
                 <div className="flex min-w-0 flex-1 items-start gap-3">
                   <BellRing className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
@@ -604,8 +603,20 @@ const SettingsPage = () => {
                 </div>
               </div>
             )}
+            <Link
+              to="/settings/upload-alerts"
+              className={cn(
+                "-mx-2 flex items-center justify-between gap-4 rounded-lg px-2 py-2.5 transition-colors hover:bg-accent",
+                !isWindapp && "mt-2",
+              )}
+            >
+              <span className="flex items-center gap-3 text-sm font-medium text-foreground">
+                <Users className="h-5 w-5 text-primary" />
+                Upload alerts
+              </span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+            </Link>
           </SettingsSection>
-          ) : null}
 
           <SettingsSection title="Storage">
             <StorageQuotaMeter variant="card" />

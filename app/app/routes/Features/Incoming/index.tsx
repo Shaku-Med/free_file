@@ -113,7 +113,7 @@ const features: Feature[] = [
   {
     title: "New upload alerts",
     description:
-      "Hear about it when a creator you follow posts. The bell beside Subscribed turns it off for one creator.",
+      "Hear about it when a creator you follow posts, and mute the ones you would rather not.",
     status: "shipped",
   },
   {

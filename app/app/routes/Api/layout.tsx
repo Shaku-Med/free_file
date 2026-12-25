@@ -38,7 +38,8 @@ function isSensitiveGet(pathname: string): boolean {
     pathname === "/api/load/auth" ||
     pathname === "/api/comments" ||
     pathname === "/api/comment-likes" ||
-    pathname === "/api/subscriptions/channels"
+    pathname === "/api/subscriptions/channels" ||
+    pathname === "/api/subscriptions/alerts"
   );
 }
 
