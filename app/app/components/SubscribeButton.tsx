@@ -186,7 +186,8 @@ export default function SubscribeButton({
                 "inline-flex items-center justify-center transition-colors hover:bg-accent disabled:opacity-60",
                 compact ? "px-2 py-1" : "px-3 py-2"
               )}
-              aria-label={notify ? "Notifications on  click to turn off" : "Notifications off  click to turn on"}
+              aria-label="Alerts for new uploads"
+              aria-pressed={notify}
             >
               {bellBusy ? (
                 <Loader2 className={cn(iconSize, "animate-spin")} />
@@ -198,7 +199,7 @@ export default function SubscribeButton({
             </button>
           </span>
         </TooltipTrigger>
-        <TooltipContent side="top">{notify ? "Notifications on" : "Notifications off"}</TooltipContent>
+        <TooltipContent side="top">{notify ? "New upload alerts are on" : "New upload alerts are off"}</TooltipContent>
       </Tooltip>
     </div>
   );

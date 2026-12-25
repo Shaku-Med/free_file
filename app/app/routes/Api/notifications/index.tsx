@@ -12,6 +12,9 @@ import {
 } from "~/lib/notifications/notifications";
 
 const MAX_PAGE = 50;
+const UPLOADS: NotificationKind = "Following";
+/** A creator's uploads aren't stored per follower, so their id is the follow and how far it was read. */
+const UPLOADS_ID = /^([0-9a-f-]{36})\.(\d{13})$/i;
 
 interface Row {
   id: string;
@@ -32,13 +35,88 @@ const toJson = (body: unknown, status = 200) =>
   });
 
 async function unreadCountOf(userId: string): Promise<number> {
-  const { count, error } = await db!
+  const [stored, uploads] = await Promise.all([
+    db!.from("notifications").select("id", { count: "exact", head: true }).eq("user_id", userId).is("read_at", null),
+    db!.rpc("count_followed_uploads", { p_user: userId }),
+  ]);
+  const error = stored.error ?? uploads.error;
+  if (error) throw new Error(error.message);
+  return (stored.count ?? 0) + (Number(uploads.data) || 0);
+}
+
+interface UploadsRow {
+  follow_id: string;
+  latest: string;
+  uploads: number;
+  unread: boolean;
+  username: string;
+  profile_pic: string | null;
+  file: NotificationItem["file"];
+}
+
+async function followedUploads(userId: string, before: string | null, limit: number): Promise<NotificationItem[]> {
+  const { data, error } = await db!.rpc("get_followed_uploads", { p_user: userId, p_before: before, p_limit: limit });
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as UploadsRow[]).map((row) => ({
+    id: `${row.follow_id}.${Date.parse(row.latest)}`,
+    type: "channel_upload",
+    created_at: row.latest,
+    read: !row.unread,
+    count: 1,
+    people: [{ username: row.username, profile_pic: row.profile_pic }],
+    uploads: row.uploads,
+    comment_id: null,
+    file: row.file,
+  }));
+}
+
+/** Marks uploads read, up to a moment on one follow, or all of them. */
+async function markUploadsRead(userId: string, seenAt: Date, followId?: string): Promise<void> {
+  const seen = new Date(Math.min(seenAt.getTime(), Date.now())).toISOString();
+  let update = db!.from("subscriptions").update({ uploads_seen_at: seen }).eq("subscriber_id", userId).lt("uploads_seen_at", seen);
+  if (followId) update = update.eq("id", followId);
+  const { error } = await update;
+  if (error) throw new Error(error.message);
+}
+
+async function markStoredRead(userId: string, ids: string[] | null): Promise<void> {
+  let update = db!
     .from("notifications")
-    .select("id", { count: "exact", head: true })
+    .update({ read_at: new Date().toISOString() })
     .eq("user_id", userId)
     .is("read_at", null);
+  if (ids) update = update.in("id", ids);
+  const { error } = await update;
   if (error) throw new Error(error.message);
-  return count ?? 0;
+}
+
+async function storedNotifications(userId: string, kind: NotificationKind | null, before: string | null, limit: number) {
+  let query = db!
+    .from("notifications")
+    .select(
+      "id, type, actor_id, actors, actor_count, comment_id, created_at, read_at, " +
+        "files!file_id(unique_id, file_title, default_thumbnail, file_type, endpoint, created_at, filename, is_adult, owner_id, visibility)",
+    )
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (kind) query = query.in("type", NOTIFICATION_KINDS[kind]);
+  if (before) query = query.lt("created_at", before);
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+
+  const rows = (data ?? []) as unknown as Row[];
+  const people = await peopleById([...new Set(rows.flatMap(actorsOf))]);
+  return rows.map((row): NotificationItem => ({
+    id: row.id,
+    type: row.type,
+    created_at: row.created_at,
+    read: row.read_at !== null,
+    count: row.actor_count ?? 1,
+    people: actorsOf(row).flatMap((id) => people.get(id) ?? []),
+    comment_id: row.comment_id,
+    file: fileFor(row.files, userId),
+  }));
 }
 
 async function peopleById(ids: string[]): Promise<Map<string, NotificationPerson>> {
@@ -80,35 +158,13 @@ export const loader = async ({ request }: { request: Request }) => {
     }
     const limit = validateInteger(params.get("limit"), 1, MAX_PAGE) ?? 20;
 
-    let query = db
-      .from("notifications")
-      .select(
-        "id, type, actor_id, actors, actor_count, comment_id, created_at, read_at, " +
-          "files!file_id(unique_id, file_title, default_thumbnail, file_type, endpoint, created_at, filename, is_adult, owner_id, visibility)",
-      )
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: false })
-      .limit(limit + 1);
-    if (kind) query = query.in("type", NOTIFICATION_KINDS[kind as NotificationKind]);
-    if (before) query = query.lt("created_at", before);
-
-    const [{ data, error }, unreadCount] = await Promise.all([query, unreadCountOf(user.id)]);
-    if (error) throw new Error(error.message);
-
-    const rows = (data ?? []) as unknown as Row[];
-    const page = rows.slice(0, limit);
-    const people = await peopleById([...new Set(page.flatMap(actorsOf))]);
-    const items: NotificationItem[] = page.map((row) => ({
-      id: row.id,
-      type: row.type,
-      created_at: row.created_at,
-      read: row.read_at !== null,
-      count: row.actor_count ?? 1,
-      people: actorsOf(row).flatMap((id) => people.get(id) ?? []),
-      comment_id: row.comment_id,
-      file: fileFor(row.files, user.id),
-    }));
-    return toJson({ items, hasMore: rows.length > limit, unreadCount });
+    const [stored, uploads, unreadCount] = await Promise.all([
+      kind === UPLOADS ? [] : storedNotifications(user.id, kind as NotificationKind | null, before, limit + 1),
+      kind && kind !== UPLOADS ? [] : followedUploads(user.id, before, limit + 1),
+      unreadCountOf(user.id),
+    ]);
+    const items = [...stored, ...uploads].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    return toJson({ items: items.slice(0, limit), hasMore: items.length > limit, unreadCount });
   } catch (e) {
     console.error("notifications loader:", e instanceof Error ? e.message : e);
     return toJson({ error: "Something went wrong." }, 500);
@@ -129,19 +185,21 @@ export const action = async ({ request }: { request: Request }) => {
 
     const body = await request.json().catch(() => null);
     const ids: unknown = body?.ids;
-    let update = db
-      .from("notifications")
-      .update({ read_at: new Date().toISOString() })
-      .eq("user_id", user.id)
-      .is("read_at", null);
-    if (body?.all !== true) {
-      if (!Array.isArray(ids) || !ids.length || ids.length > MAX_PAGE || !ids.every(isValidUUID)) {
-        return toJson({ error: "Invalid ids" }, 400);
-      }
-      update = update.in("id", ids);
+    const all = body?.all === true;
+    const valid = (id: unknown) => typeof id === "string" && (isValidUUID(id) || isValidUUID(UPLOADS_ID.exec(id)?.[1]));
+    if (!all && (!Array.isArray(ids) || !ids.length || ids.length > MAX_PAGE || !ids.every(valid))) {
+      return toJson({ error: "Invalid ids" }, 400);
     }
-    const { error } = await update;
-    if (error) throw new Error(error.message);
+
+    const list = all ? [] : (ids as string[]);
+    const work: Promise<void>[] = list.flatMap((id) => {
+      const match = UPLOADS_ID.exec(id);
+      return match ? [markUploadsRead(user.id, new Date(Number(match[2])), match[1])] : [];
+    });
+    if (all) work.push(markUploadsRead(user.id, new Date()));
+    const storedIds = list.filter(isValidUUID);
+    if (all || storedIds.length) work.push(markStoredRead(user.id, all ? null : storedIds));
+    await Promise.all(work);
     return toJson({ unreadCount: await unreadCountOf(user.id) });
   } catch (e) {
     console.error("notifications action:", e instanceof Error ? e.message : e);

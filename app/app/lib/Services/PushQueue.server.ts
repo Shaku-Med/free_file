@@ -9,6 +9,8 @@ import { headline, linkFor, notificationLabel, type NotificationType } from "~/l
 const FLUSH_INTERVAL_MS = 30_000;
 const FLUSH_BATCH = 500;
 const SEND_AT_ONCE = 20;
+/** A creator with a big following is worked through over several flushes. */
+const UPLOAD_BATCHES = 10;
 
 let started = false;
 let flushing = false;
@@ -34,24 +36,50 @@ interface DuePush {
   comment: string | null;
 }
 
+interface UploadPush {
+  recipient: string;
+  username: string;
+  title: string | null;
+  slug: string;
+  is_photo: boolean;
+  uploads: number;
+}
+
+/** Claims one batch and sends it. Returns how many there were. */
+async function sendBatch<T>(claim: string, send: (push: T) => Promise<void>): Promise<number> {
+  const { data, error } = await db!.rpc(claim, { p_limit: FLUSH_BATCH });
+  if (error) throw new Error(`${claim}: ${error.message}`);
+  const due: T[] = Array.isArray(data) ? data : [];
+  for (let i = 0; i < due.length; i += SEND_AT_ONCE) {
+    await Promise.allSettled(due.slice(i, i + SEND_AT_ONCE).map(send));
+  }
+  return due.length;
+}
+
 export async function flushDuePushes(): Promise<void> {
   if (!db || flushing) return;
   flushing = true;
   try {
-    const { data, error } = await db.rpc("claim_due_pushes", { p_limit: FLUSH_BATCH });
-    if (error) {
-      console.error("[push] claim:", error.message);
-      return;
-    }
-    const due: DuePush[] = Array.isArray(data) ? data : [];
-    for (let i = 0; i < due.length; i += SEND_AT_ONCE) {
-      await Promise.allSettled(due.slice(i, i + SEND_AT_ONCE).map(send));
+    await sendBatch("claim_due_pushes", send);
+    for (let i = 0; i < UPLOAD_BATCHES; i++) {
+      if ((await sendBatch("claim_upload_pushes", sendUpload)) < FLUSH_BATCH) break;
     }
   } catch (e) {
     console.error("[push] flush:", e instanceof Error ? e.message : e);
   } finally {
     flushing = false;
   }
+}
+
+function sendUpload({ recipient, username, title, slug, is_photo, uploads }: UploadPush): Promise<void> {
+  const label = notificationLabel("channel_upload", is_photo, uploads);
+  return sendPushToUser(recipient, {
+    title: `${username} ${label}`,
+    body: title || "Tap to see it",
+    url: linkFor({ type: "channel_upload", username, slug, uploads }),
+    tag: `channel_upload:${username}`,
+    quiet: true,
+  });
 }
 
 function send(push: DuePush): Promise<void> {

@@ -111,6 +111,12 @@ const features: Feature[] = [
     status: "shipped",
   },
   {
+    title: "New upload alerts",
+    description:
+      "Hear about it when a creator you follow posts. The bell beside Subscribed turns it off for one creator.",
+    status: "shipped",
+  },
+  {
     title: "Adult content checks",
     description:
       "Uploads are checked before they go public. Adult videos stay out of feeds and search, and their owner picks unlisted or private.",
@@ -132,12 +138,6 @@ const features: Feature[] = [
   },
 
   // Next
-  {
-    title: "New upload alerts",
-    description:
-      "A notification when a creator you follow posts something new.",
-    status: "next",
-  },
   {
     title: "Caption translation",
     description:
