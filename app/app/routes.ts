@@ -123,6 +123,7 @@ export default [
         route(`tags`, 'routes/Api/tags/index.tsx'),
         route(`subscriptions`, 'routes/Api/subscriptions/index.tsx'),
         route(`subscriptions/channels`, 'routes/Api/subscriptions/channels.tsx'),
+        route(`subscriptions/alerts`, 'routes/Api/subscriptions/alerts.tsx'),
         route(`adult-review`, 'routes/Api/adult-review/index.tsx'),
         route(`subscription-feed`, 'routes/Api/subscription-feed/index.tsx'),
         route(`mark-seen`, 'routes/Api/mark-seen/index.tsx'),
@@ -184,6 +185,7 @@ export default [
     ]),
     route(`logout`, 'routes/Auth/Logout/index.tsx'),
     route(`settings`, 'routes/Settings/index.tsx'),
+    route(`settings/upload-alerts`, 'routes/Settings/UploadAlerts/index.tsx'),
     route(`notifications`, 'routes/Notifications/index.tsx'),
     route(`profile/:username`, 'routes/Profile/index.tsx'),
     route(`reel`, 'routes/reel/layout.tsx', [

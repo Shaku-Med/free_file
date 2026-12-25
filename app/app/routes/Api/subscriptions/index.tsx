@@ -2,6 +2,7 @@ import { data } from "react-router";
 import { isAuthenticated } from "~/lib/Security/Password";
 import db from "~/lib/Database/supabase";
 import { notify, undoNotification } from "~/lib/Services/NotificationService";
+import { setUploadAlerts } from "~/lib/Services/uploadAlerts.server";
 import { isValidUUID } from "~/lib/Security/inputValidation";
 import { isSameOrigin } from "~/lib/Security/sameOrigin.server";
 import { checkInteractionRateLimit } from "~/routes/Api/fun/personalizationRateLimit";
@@ -124,19 +125,14 @@ export const action = async ({ request }: { request: Request }) => {
       return data(parsed, { status: 200 });
     }
 
-    if (actionType === "toggle_notify") {
-      const { data: result, error } = await db.rpc("toggle_subscription_notify", {
-        p_subscriber_id: user.id,
-        p_channel_id: channel_id,
-      });
-
-      if (error) {
-        console.error("toggle_subscription_notify error:", error);
-        return data({ success: false, error: "Failed to toggle notifications" }, { status: 500 });
+    if (actionType === "set_alerts") {
+      if (typeof body.alerts !== "boolean") {
+        return data({ success: false, error: "Invalid request" }, { status: 400 });
       }
-
-      const parsed = typeof result === "string" ? JSON.parse(result) : result;
-      return data(parsed, { status: 200 });
+      if (!(await setUploadAlerts(user.id, body.alerts, channel_id))) {
+        return data({ success: false, error: "Not subscribed" }, { status: 404 });
+      }
+      return data({ success: true, notify: body.alerts }, { status: 200 });
     }
 
     if (actionType === "subscribe") {

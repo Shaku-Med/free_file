@@ -1,8 +1,14 @@
 import { useState, useCallback, useEffect } from "react";
 import { useNavigate } from "react-router";
-import { Bell, BellOff, Loader2, ChevronDown } from "lucide-react";
+import { Bell, BellOff, ChevronDown, Loader2, UserMinus } from "lucide-react";
 import { cn } from "~/lib/utils";
-import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "~/components/ui/dropdown-menu";
+import { toast } from "~/components/ui/sonner";
 import { playbackPositionField } from "~/lib/playback/positionRegistry";
 import { notifySubscriptionsChanged } from "~/lib/subscriptionEvents";
 
@@ -51,7 +57,6 @@ export default function SubscribeButton({
   const [notify, setNotify] = useState(initialNotify);
   const [count, setCount] = useState(initialCount);
   const [busy, setBusy] = useState(false);
-  const [bellBusy, setBellBusy] = useState(false);
 
   useEffect(() => {
     setSubscribed(initialSubscribed);
@@ -94,29 +99,29 @@ export default function SubscribeButton({
           });
         }
         if (json.subscribed) setNotify(true);
+      } else {
+        toast.error("That didn't save. Try again.");
       }
-    } catch {}
-    finally { setBusy(false); }
+    } catch {
+      toast.error("That didn't save. Try again.");
+    } finally { setBusy(false); }
   }, [channelId, contextFileId, currentUserId, requireAuth, onSubscriberCountChange]);
 
-  const handleBellToggle = useCallback(async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!currentUserId || !subscribed) return;
-    setBellBusy(true);
+  const setAlerts = async (next: boolean) => {
+    setNotify(next);
     try {
       const res = await fetch("/api/subscriptions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ channel_id: channelId, action: "toggle_notify" }),
+        body: JSON.stringify({ channel_id: channelId, action: "set_alerts", alerts: next }),
       });
-      const json = await res.json();
-      if (json.success) {
-        setNotify(json.notify);
-      }
-    } catch {}
-    finally { setBellBusy(false); }
-  }, [channelId, currentUserId, subscribed]);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    } catch {
+      setNotify(!next);
+      toast.error("That didn't save. Try again.");
+    }
+  };
 
   if (isOwner) return null;
   // Reel/feed mode: once subscribed there's no inline unsubscribe — hide entirely.
@@ -141,66 +146,32 @@ export default function SubscribeButton({
     );
   }
 
-  // Subscribed  grouped pill: [Subscribed ▾ | 🔔]
+  const AlertIcon = notify ? Bell : BellOff;
+
   return (
-    <div
-      className={cn(
-        "inline-flex shrink-0 items-stretch overflow-hidden rounded-full bg-muted",
-        compact ? "text-xs" : "text-sm"
-      )}
-      role="group"
-    >
-      {/* Subscribe toggle */}
-      <button
+    <DropdownMenu>
+      <DropdownMenuTrigger
         type="button"
         disabled={busy}
-        onClick={handleToggle}
+        aria-label={notify ? "Subscribed" : "Subscribed, muted"}
         className={cn(
-          "inline-flex items-center gap-1 font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-60",
-          compact ? "px-3 py-1" : "px-4 py-2"
+          "inline-flex shrink-0 items-center gap-1.5 rounded-full bg-muted font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-60",
+          compact ? "px-3 py-1 text-xs" : "px-4 py-2 text-sm",
         )}
       >
-        {busy ? (
-          <Loader2 className={cn(iconSize, "animate-spin")} />
-        ) : (
-          <>
-            <Bell className={cn(iconSize, "shrink-0")} />
-            Subscribed
-            <ChevronDown className={cn(compact ? "w-3 h-3" : "w-3.5 h-3.5", "shrink-0 opacity-60")} />
-          </>
-        )}
-      </button>
-
-      {/* Divider */}
-      <div className="w-px bg-border self-stretch" />
-
-      {/* Bell toggle */}
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span className="inline-flex">
-            <button
-              type="button"
-              disabled={bellBusy}
-              onClick={handleBellToggle}
-              className={cn(
-                "inline-flex items-center justify-center transition-colors hover:bg-accent disabled:opacity-60",
-                compact ? "px-2 py-1" : "px-3 py-2"
-              )}
-              aria-label="Alerts for new uploads"
-              aria-pressed={notify}
-            >
-              {bellBusy ? (
-                <Loader2 className={cn(iconSize, "animate-spin")} />
-              ) : notify ? (
-                <Bell className={cn(iconSize, "text-foreground")} />
-              ) : (
-                <BellOff className={cn(iconSize, "text-muted-foreground")} />
-              )}
-            </button>
-          </span>
-        </TooltipTrigger>
-        <TooltipContent side="top">{notify ? "New upload alerts are on" : "New upload alerts are off"}</TooltipContent>
-      </Tooltip>
-    </div>
+        {busy ? <Loader2 className={cn(iconSize, "animate-spin")} /> : <AlertIcon className={cn(iconSize, "shrink-0")} />}
+        Subscribed
+        <ChevronDown className={cn(compact ? "size-3" : "size-3.5", "shrink-0 opacity-60")} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-44">
+        <DropdownMenuItem className="cursor-pointer" onSelect={() => void setAlerts(!notify)}>
+          {notify ? <BellOff /> : <Bell />}
+          {notify ? "Mute" : "Unmute"}
+        </DropdownMenuItem>
+        <DropdownMenuItem className="cursor-pointer" onSelect={() => void handleToggle()}>
+          <UserMinus /> Unsubscribe
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
