@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Swiper, SwiperSlide } from "swiper/react";
 import { Keyboard, Mousewheel, Virtual } from "swiper/modules";
 import type { Swiper as SwiperType } from "swiper";
-import { ArrowDown, ArrowUp, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import "swiper/css";
 
 import { isIOS } from "react-device-detect";
@@ -12,6 +12,23 @@ import { reelShouldPreloadHls, swiperRealIndex } from "~/lib/feed/reelSlidePrelo
 import { PipReelItem, reelAskable, type ReelAmbienceInfo } from "~/routes/pip/components/PipReelItem";
 import type { FileType } from "~/lib/types";
 
+/** What the page knows about the reel on screen. */
+export interface ActiveReelInfo {
+  fileId: string;
+  ownerId?: string;
+  ownerUsername?: string;
+  categories?: string[];
+  uniqueId?: string;
+  createdAt?: string | null;
+  isAdult?: boolean;
+  askable?: boolean;
+  duration?: number;
+  commentCount: number;
+  /** Index in the deck. */
+  position: number;
+  pool?: string;
+}
+
 interface ReelSwiperProps {
   items: FileType[];
   onEndReached?: () => void;
@@ -20,8 +37,8 @@ interface ReelSwiperProps {
   /** Parent sets true while `/api/reel-feed` append is in flight (clears in-flight guard when false). */
   isLoadingMore?: boolean;
   userActions?: { likedFileIds: string[]; dislikedFileIds: string[] };
-  /** Full-page reel: poster palette from the active slide’s player (thumbnail colors). */
-  onReelPosterColors?: (colors: string[]) => void;
+  /** Full-page reel: the active reel's loaded cover image, for the glow behind the page. */
+  onReelCover?: (src: string) => void;
   /** Full-page reel: active slide's live video for the shared page ambience. */
   onActiveAmbience?: (info: ReelAmbienceInfo) => void;
   /** Full-page reel: the page owns one global comments panel; the rail toggles it. */
@@ -36,19 +53,7 @@ interface ReelSwiperProps {
    * panel follows swipes immediately and the page can steer the feed toward
    * what was just watched.
    */
-  onActiveItemChange?: (info: {
-    fileId: string;
-    ownerId?: string;
-    categories?: string[];
-    uniqueId?: string;
-    createdAt?: string | null;
-    isAdult?: boolean;
-    askable?: boolean;
-    duration?: number;
-    /** Index in the deck. */
-    position: number;
-    pool?: string;
-  }) => void;
+  onActiveItemChange?: (info: ActiveReelInfo) => void;
 }
 
 /** Prefetch the next API page when this many swipes from the last slide. */
@@ -106,7 +111,7 @@ export const ReelSwiper = ({
   hasMore = true,
   isLoadingMore = false,
   userActions,
-  onReelPosterColors,
+  onReelCover,
   onActiveAmbience,
   commentsOpen,
   onCommentsOpenChange,
@@ -185,12 +190,14 @@ export const ReelSwiper = ({
     onActiveItemChange?.({
       fileId: String(f.id),
       ownerId: f.owner_id ?? undefined,
+      ownerUsername: f.owner?.username ?? undefined,
       categories: Array.isArray(f.categories) ? (f.categories as string[]) : undefined,
       uniqueId: f.unique_id ?? undefined,
       createdAt: f.created_at ?? null,
       isAdult: Boolean(f.is_adult),
       askable: reelAskable(f),
       duration: typeof f.duration === "number" && f.duration > 0 ? f.duration : undefined,
+      commentCount: Number(f.comment_count) || 0,
       position: activeIdx,
       pool: f.pool ?? undefined,
     });
@@ -463,7 +470,7 @@ export const ReelSwiper = ({
                           isIOS ? HLS_LOOKAHEAD_IOS : HLS_LOOKAHEAD_DEFAULT,
                         ) || stickyHlsSet.has(String(file.id))
                   }
-                  onReelPosterColors={onReelPosterColors}
+                  onReelCover={onReelCover}
                   onActiveAmbience={onActiveAmbience}
                   commentsOpen={commentsOpen}
                   onCommentsOpenChange={onCommentsOpenChange}
@@ -477,11 +484,11 @@ export const ReelSwiper = ({
         ))}
       </Swiper>
 
-      {/* Desktop prev / next  right rail, large screens only (hidden on mobile/tablet portrait). */}
+      {/* Desktop prev / next, above the reel's own actions. Large screens only. */}
       {hasFinePointer && (
         <div
           className={cn(
-            "absolute right-[max(1.5rem,env(safe-area-inset-right))] top-1/2 z-30 hidden -translate-y-1/2 flex-col gap-4 lg:flex",
+            "absolute right-4 top-[calc(var(--app-top-nav-h,0px)+0.5rem)] z-30 hidden flex-col gap-3 lg:flex",
           )}
         >
           <button
@@ -490,13 +497,13 @@ export const ReelSwiper = ({
             disabled={!canGoPrev}
             aria-label="Previous reel"
             className={cn(
-              "group inline-flex size-14 items-center justify-center rounded-full",
+              "group inline-flex size-11 items-center justify-center rounded-full",
               "bg-white/10 text-white transition-colors duration-200 hover:bg-white/20 active:bg-white/25",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70",
               canGoPrev ? "" : "pointer-events-none opacity-0",
             )}
           >
-            <ArrowUp className="size-6" aria-hidden />
+            <ChevronUp className="size-5" aria-hidden />
           </button>
           <button
             type="button"
@@ -504,13 +511,13 @@ export const ReelSwiper = ({
             disabled={!canGoNext}
             aria-label="Next reel"
             className={cn(
-              "group inline-flex size-14 items-center justify-center rounded-full",
+              "group inline-flex size-11 items-center justify-center rounded-full",
               "bg-white/10 text-white transition-colors duration-200 hover:bg-white/20 active:bg-white/25",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70",
               canGoNext ? "" : "pointer-events-none opacity-0",
             )}
           >
-            <ArrowDown className="size-6" aria-hidden />
+            <ChevronDown className="size-5" aria-hidden />
           </button>
         </div>
       )}

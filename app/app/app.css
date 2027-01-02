@@ -191,8 +191,9 @@ html.windapp-fullscreen [data-app-chrome] {
   display: none !important;
 }
 
-/* Reel full screen: the header and tab bars step aside so the reel has the whole page. */
-html[data-reel-fullscreen] [data-app-chrome] {
+/* Reel full screen: the header, sidebar and tab bars step aside so the reel has the whole page. */
+html[data-reel-fullscreen] [data-app-chrome],
+html[data-reel-fullscreen] [data-slot="sidebar-container"] {
   display: none !important;
 }
 

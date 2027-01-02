@@ -352,7 +352,7 @@ export default function Navbar({ hasScrolled = { state: false, opacityLevel: 0 }
             )}
           </div>
         ) : !searchExpanded ? (
-          <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-1">
+          <div className={cn("ml-auto flex shrink-0 items-center gap-0.5 sm:gap-1", onReelRoute && "dark text-foreground")}>
             {/* Search  available everywhere, including reels (white icon on the video). */}
             {!effectiveInlineSearch && !mobileSearchOpen && !onAskPage ? (
               <button
@@ -381,7 +381,7 @@ export default function Navbar({ hasScrolled = { state: false, opacityLevel: 0 }
             {userId ? (
               <NotificationsDropdown
                 unreadCount={unreadCount}
-                iconBtn={iconBtn}
+                iconBtn={cn(iconBtn, onReelRoute && iconBtnReel)}
               />
             ) : null}
 

@@ -39,6 +39,7 @@ import { UserProfileDropdown } from "~/components/UserProfileDropdown"
 import Logo from "../Logo/Logo"
 import { useFileContext } from "~/lib/Context/Context"
 import { cn } from "~/lib/utils"
+import { isReelRoute } from "~/lib/reelRoute"
 import { getProfilePicUrl } from "~/lib/utils/profilePic"
 import { SUBSCRIPTIONS_CHANGED_EVENT } from "~/lib/subscriptionEvents"
 import { useStandalone } from "~/lib/hooks/useStandalone"
@@ -199,7 +200,16 @@ export function AppSidebar() {
   const signInHref = `/auth/login?redirect=${encodeURIComponent(location.pathname + location.search)}`
 
   return (
-    <Sidebar variant="sidebar" collapsible={onWatch ? "offcanvas" : "icon"} className="bg-background border-none">
+    <Sidebar
+      variant="sidebar"
+      collapsible={onWatch ? "offcanvas" : "icon"}
+      className={cn(
+        "bg-background border-none",
+        // On the reel page the glow shows through it. That page is dark in every theme, so the sidebar is too.
+        isReelRoute(location.pathname) &&
+          "dark z-[calc(var(--z-reel)+1)] bg-transparent text-sidebar-foreground [&>[data-slot=sidebar-inner]]:bg-transparent [&_*]:[scrollbar-color:var(--primary)_transparent]!",
+      )}
+    >
       {/* Header: logo. Matches the navbar's h-14 row, and px-6 puts the mark's
           left edge on the same line as the nav icons below it. */}
       <SidebarHeader

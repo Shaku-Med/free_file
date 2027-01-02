@@ -456,28 +456,31 @@ export default function Actions({
   const reelDensityCompact = reelDensity === "compact" || reelDensity === "minimal";
   const reelDensityMinimal = reelDensity === "minimal";
 
-  /** The app's reel rail: a frosted dark circle that stays visible on any picture, white icon. */
-  const reelGlass = "bg-black/40 text-white ring-1 ring-white/10 backdrop-blur-md";
+  /** Phones get small plain icons with a shadow, so the rail barely covers the video.
+      Desktop has the room for a frosted circle. */
+  const reelGlass = "text-white lg:bg-black/40 lg:ring-1 lg:ring-white/10 lg:backdrop-blur-md";
+  const reelHit = "max-lg:w-11";
   const reelIconBtn = cn(
-    "flex items-center justify-center rounded-full transition active:scale-90 hover:bg-black/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 disabled:opacity-50",
+    "flex items-center justify-center rounded-full transition active:scale-90 lg:hover:bg-black/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 disabled:opacity-50",
     reelGlass,
-    reelDensityMinimal ? "h-9 w-9" : reelDensityCompact ? "h-10 w-10" : "h-11 w-11",
+    "size-8",
+    reelDensityMinimal ? "lg:size-9" : reelDensityCompact ? "lg:size-10" : "lg:size-11",
   );
 
-  const reelIconSize = reelDensityMinimal
-    ? "h-[1.1rem] w-[1.1rem]"
-    : reelDensityCompact
-      ? "h-[1.2rem] w-[1.2rem]"
-      : "h-[1.3rem] w-[1.3rem]";
+  const reelIconSize = cn(
+    "size-[1.375rem] max-lg:drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]",
+    reelDensityMinimal ? "lg:size-[1.1rem]" : reelDensityCompact ? "lg:size-[1.2rem]" : "lg:size-[1.3rem]",
+  );
 
   // Liked / disliked state is carried by the ICON (fill), not a button chrome.
   const reelIconBtnLiked = "text-white";
   const reelIconBtnDisliked = "text-white";
 
   const reelMoreTriggerClass = cn(
-    "inline-flex shrink-0 items-center justify-center rounded-full transition active:scale-90 hover:bg-black/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 disabled:opacity-50 data-[state=open]:bg-black/60",
+    "inline-flex shrink-0 items-center justify-center rounded-full transition active:scale-90 lg:hover:bg-black/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 disabled:opacity-50 data-[state=open]:bg-black/60",
     reelGlass,
-    reelDensityMinimal ? "size-9" : reelDensityCompact ? "size-10" : "size-11",
+    "size-8",
+    reelDensityMinimal ? "lg:size-9" : reelDensityCompact ? "lg:size-10" : "lg:size-11",
   );
 
   const reelLabel =
@@ -485,10 +488,11 @@ export default function Actions({
 
   const reelLabelClass = cn(
     reelLabel,
-    reelDensityMinimal ? "text-[10px]" : "text-[11px]",
+    "text-[11px] max-lg:leading-none",
+    reelDensityMinimal && "lg:text-[10px]",
   );
 
-  const reelRowGapClass = reelDensityMinimal ? "gap-2" : reelDensityCompact ? "gap-2.5" : "gap-3";
+  const reelRowGapClass = cn("gap-2", reelDensityMinimal ? "lg:gap-2" : reelDensityCompact ? "lg:gap-2.5" : "lg:gap-3");
 
   /** Like Instagram's rail, only counts get text; the other icons speak for themselves. */
   const reelAuxLabel = (_text: string) => null;
@@ -528,7 +532,7 @@ export default function Actions({
         ) : isReel ? (
           <button
             type="button"
-            className={cn("flex flex-col items-center", reelDensityMinimal ? "gap-0.5" : "gap-1.5")}
+            className={cn("flex flex-col items-center", reelHit, reelDensityMinimal ? "gap-0.5" : "gap-1.5")}
             aria-label="More options"
           >
             <span className={reelMoreTriggerClass}>
@@ -780,17 +784,17 @@ export default function Actions({
           role="group"
           aria-label="Like and dislike"
           className={cn(
-            "flex flex-col overflow-hidden rounded-full",
+            "flex w-11 flex-col max-lg:items-center max-lg:gap-2 lg:overflow-hidden lg:rounded-full",
             reelGlass,
-            reelDensityMinimal ? "w-9" : reelDensityCompact ? "w-10" : "w-11",
+            reelDensityMinimal ? "lg:w-9" : reelDensityCompact ? "lg:w-10" : "lg:w-11",
           )}
         >
         <button
           type="button"
           className={cn(
-            "group flex select-none flex-col items-center transition hover:bg-white/10 focus-visible:bg-white/15 focus-visible:outline-none",
-            reelDensityMinimal ? "gap-0.5 py-2" : "gap-1 py-2.5",
-            liked && "bg-primary/40 hover:bg-primary/50",
+            "group flex select-none flex-col items-center transition max-lg:w-11 max-lg:rounded-2xl lg:hover:bg-white/10 focus-visible:bg-white/15 focus-visible:outline-none",
+            reelDensityMinimal ? "gap-0.5 lg:py-2" : "gap-0.5 lg:gap-1 lg:py-2.5",
+            liked && "lg:bg-primary/40 lg:hover:bg-primary/50",
           )}
           onClick={() => {
             pulseLikeButton();
@@ -804,7 +808,8 @@ export default function Actions({
             ref={reelLikeIconRef}
             data-reel-like-target=""
             className={cn(
-              "flex items-center justify-center transition group-active:scale-90",
+              "flex items-center justify-center rounded-full transition group-active:scale-90 max-lg:size-8",
+              liked && "max-lg:bg-primary/40",
               likeBusy && "opacity-70",
               likeButtonPop && "reel-like-target-pop",
             )}
@@ -828,20 +833,26 @@ export default function Actions({
             {formatNumber(likeCount)}
           </span>
         </button>
-        <span aria-hidden className="mx-2 h-px bg-white/15" />
+        <span aria-hidden className="mx-2 h-px bg-white/15 max-lg:hidden" />
         <button
           type="button"
           className={cn(
-            "group flex select-none flex-col items-center transition hover:bg-white/10 focus-visible:bg-white/15 focus-visible:outline-none",
-            reelDensityMinimal ? "gap-0.5 py-2" : "gap-1 py-2.5",
-            disliked && "bg-destructive/30 hover:bg-destructive/40",
+            "group flex select-none flex-col items-center transition max-lg:w-11 max-lg:rounded-2xl lg:hover:bg-white/10 focus-visible:bg-white/15 focus-visible:outline-none",
+            reelDensityMinimal ? "gap-0.5 lg:py-2" : "gap-0.5 lg:gap-1 lg:py-2.5",
+            disliked && "lg:bg-destructive/30 lg:hover:bg-destructive/40",
           )}
           onClick={() => applyLikeDislike("dislike")}
           disabled={dislikeBusy}
           aria-pressed={disliked}
           aria-label={disliked ? "Remove dislike" : "Dislike"}
         >
-          <span className={cn("flex items-center justify-center transition group-active:scale-90", dislikeBusy && "opacity-70")}>
+          <span
+            className={cn(
+              "flex items-center justify-center rounded-full transition group-active:scale-90 max-lg:size-8",
+              disliked && "max-lg:bg-destructive/30",
+              dislikeBusy && "opacity-70",
+            )}
+          >
             {dislikeBusy ? (
               <Loader2 className={cn(reelIconSize, "shrink-0 animate-spin")} aria-hidden />
             ) : (
@@ -861,7 +872,8 @@ export default function Actions({
           type="button"
           className={cn(
             "group flex select-none flex-col items-center",
-            reelDensityMinimal ? "gap-0.5" : "gap-1",
+            reelHit,
+            reelDensityMinimal ? "gap-0.5" : "gap-0.5 lg:gap-1",
           )}
           onClick={openComments}
           aria-label="View comments"
@@ -878,7 +890,7 @@ export default function Actions({
           // Marks it as an Ask launcher, so closing the panel returns focus here.
           data-ask-launcher=""
           type="button"
-          className={cn("group flex select-none flex-col items-center", reelDensityMinimal ? "gap-0.5" : "gap-1.5")}
+          className={cn("group flex select-none flex-col items-center", reelHit, reelDensityMinimal ? "gap-0.5" : "gap-1.5")}
           onClick={onAskToggle}
           aria-expanded={askOpen}
           aria-controls="ask-dock"
@@ -895,6 +907,7 @@ export default function Actions({
         type="button"
         className={cn(
           "group flex select-none flex-col items-center",
+          reelHit,
           reelDensityMinimal ? "gap-0.5" : "gap-1.5",
         )}
         onClick={openReelShare}
@@ -915,6 +928,7 @@ export default function Actions({
         type="button"
         className={cn(
           "group flex select-none flex-col items-center",
+          reelHit,
           reelDensityMinimal ? "gap-0.5" : "gap-1.5",
         )}
         onClick={() => void toggleSave()}
@@ -939,7 +953,8 @@ export default function Actions({
         <div
           className={cn(
             "mt-0.5 shrink-0 overflow-hidden rounded-lg ring-1 ring-white/40 shadow-[0_2px_8px_rgba(0,0,0,0.6)]",
-            reelDensityMinimal ? "h-7 w-7" : reelDensityCompact ? "h-8 w-8" : "h-9 w-9",
+            "size-7",
+            reelDensityMinimal ? "lg:size-7" : reelDensityCompact ? "lg:size-8" : "lg:size-9",
           )}
         >
           {reelAudioArt}
