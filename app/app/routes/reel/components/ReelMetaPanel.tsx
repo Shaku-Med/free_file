@@ -111,13 +111,13 @@ function ReelCaptionPreview({
   const hasMoreText = clipped || preview.length < caption.length;
 
   return (
-    <div className="min-w-0 text-sm leading-snug text-white/90 [text-shadow:0_1px_3px_rgba(0,0,0,0.85)]">
+    <div className="min-w-0 text-[13px] leading-snug text-white/90 lg:text-sm [text-shadow:0_1px_3px_rgba(0,0,0,0.85)]">
       <FormattedText text={preview} className="text-white/90 [&_a]:text-white" />
       {hasMoreText ? (
         <button
           type="button"
           aria-label="Show full description"
-          className="swiper-no-swiping ml-0.5 align-baseline text-sm font-semibold tracking-widest text-white hover:text-white/75"
+          className="swiper-no-swiping ml-0.5 align-baseline font-semibold tracking-widest text-white hover:text-white/75"
           onClick={(e) => {
             e.stopPropagation();
             onSeeMore();
@@ -149,7 +149,7 @@ export function ReelMetaPanel({ file, item, views }: ReelMetaPanelProps) {
   return (
     <>
       <div
-        className="flex min-w-0 flex-col gap-1.5 text-white"
+        className="flex min-w-0 flex-col gap-1 text-white lg:gap-1.5"
         onClick={(e) => e.stopPropagation()}
         onPointerDown={(e) => e.stopPropagation()}
       >
@@ -162,7 +162,7 @@ export function ReelMetaPanel({ file, item, views }: ReelMetaPanelProps) {
               owner={file.owner}
               size="sm"
               showUsername
-              className="text-white [&_span]:font-semibold [&_span]:text-white hover:text-white [&_span]:hover:text-white"
+              className="text-white max-lg:text-[13px] max-lg:[&_[data-slot=avatar]]:size-7 [&_span]:font-semibold [&_span]:text-white hover:text-white [&_span]:hover:text-white"
             />
           ) : (
             <p className="truncate text-sm font-semibold text-white">@{item.username || "…"}</p>
@@ -186,7 +186,7 @@ export function ReelMetaPanel({ file, item, views }: ReelMetaPanelProps) {
         </div>
 
         {title ? (
-          <p className="line-clamp-2 text-sm font-semibold leading-snug text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.85)]">
+          <p className="line-clamp-2 text-[13px] font-semibold leading-snug text-white lg:text-sm [text-shadow:0_1px_3px_rgba(0,0,0,0.85)]">
             <ParseFilenameInsert
               filename={title}
               className="[&_a]:text-white [&_a]:underline"
@@ -199,7 +199,7 @@ export function ReelMetaPanel({ file, item, views }: ReelMetaPanelProps) {
         ) : null}
 
         {/* Compact stats while folded; the drawer shows full numbers + exact date. */}
-        <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-white/80 [text-shadow:0_1px_3px_rgba(0,0,0,0.85)]">
+        <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-white/80 lg:text-xs [text-shadow:0_1px_3px_rgba(0,0,0,0.85)]">
           <span className="tabular-nums">{formatNumber(views)} views</span>
           {file.created_at ? (
             <>
@@ -218,9 +218,9 @@ export function ReelMetaPanel({ file, item, views }: ReelMetaPanelProps) {
           <Link
             to={`/music/${encodeURIComponent(String(file.original_file_id ?? file.id))}`}
             onClick={(e) => e.stopPropagation()}
-            className="swiper-no-swiping inline-flex max-w-[78%] items-center gap-1.5 self-start rounded-full bg-black/45 px-2.5 py-1 text-xs font-medium text-white/95 backdrop-blur-sm transition-colors hover:bg-black/65"
+            className="swiper-no-swiping inline-flex max-w-[78%] items-center gap-1.5 self-start rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-medium lg:px-2.5 lg:py-1 lg:text-xs text-white/95 backdrop-blur-sm transition-colors hover:bg-black/65"
           >
-            <Music2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            <Music2 className="size-3 shrink-0 lg:size-3.5" aria-hidden />
             <span className="min-w-0 truncate">
               {file.original_sound
                 ? file.original_sound.file_title?.trim() ||

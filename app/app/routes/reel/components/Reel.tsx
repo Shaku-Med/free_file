@@ -1,9 +1,11 @@
 import { useEffect, useState, useCallback, useLayoutEffect, useRef } from "react";
-import { Link } from "react-router";
-import { RotateCw, X } from "lucide-react";
+import { Link, useLocation } from "react-router";
+import { RotateCw } from "lucide-react";
 import { useFileContext } from "~/lib/Context/Context";
 import { useSidebar } from "~/components/ui/sidebar";
-import { ReelSwiper } from "~/routes/reel/components/ReelSwiper";
+import { ReelSwiper, type ActiveReelInfo } from "~/routes/reel/components/ReelSwiper";
+import { ReelGlow } from "~/routes/reel/components/ReelGlow";
+import { ReelSidePanel, type ReelPanelTab } from "~/routes/reel/components/ReelSidePanel";
 import type { ReelAmbienceInfo } from "~/routes/pip/components/PipReelItem";
 import Ambience from "~/components/accessories/CanvasGradient/Ambience";
 import CommentSection from "~/routes/Dynamic/components/Comments/CommentSection";
@@ -19,38 +21,6 @@ import type { ReelProfileContext } from "~/lib/reel/reelProfileContext";
 import { setReelFeedMode, useReelFeedMode } from "~/lib/reel/reelChrome";
 import { ReelFullscreenProvider, useReelFullscreenState } from "~/lib/reel/reelFullscreen";
 import { useStageLightsOn, useStageLightsSlot } from "~/components/components/hlsplayer/overlays/stageLightsStore";
-
-/**
- * Poster/thumbnail palette → soft radial washes (same hex source as `ImageLoad` / player poster).
- * Base page color remains shadcn `bg-zinc-950` on a sibling layer.
- */
-function hexToRgba(hex: string, alpha: number): string {
-  const raw = hex.replace("#", "").trim();
-  if (raw.length !== 6 || !/^[0-9a-fA-F]{6}$/.test(raw)) {
-    return `rgba(24,24,27,${alpha})`;
-  }
-  const n = parseInt(raw, 16);
-  const r = (n >> 16) & 255;
-  const g = (n >> 8) & 255;
-  const b = n & 255;
-  return `rgba(${r},${g},${b},${alpha})`;
-}
-
-function reelPosterBackdropImage(colors: string[]): string | undefined {
-  const list = colors.filter(Boolean).slice(0, 6);
-  if (list.length === 0) return undefined;
-  const spots = ["18% 42%", "50% 52%", "82% 42%", "34% 68%", "66% 34%"];
-  const count = Math.min(spots.length, Math.max(3, list.length));
-  const layers: string[] = [];
-  for (let i = 0; i < count; i++) {
-    const col = list[i % list.length];
-    const a0 = 0.42 - i * 0.055;
-    layers.push(
-      `radial-gradient(ellipse 88% 74% at ${spots[i]}, ${hexToRgba(col, Math.max(0.14, a0))} 0%, ${hexToRgba(col, 0.1)} 48%, transparent 74%)`,
-    );
-  }
-  return layers.join(", ");
-}
 
 /**
  * Dual masks (intersect): radial blob + wide horizontal feather so the ~600px glow never reads
@@ -410,13 +380,8 @@ const Reel = ({ initialItems: routeItems, initialUserActions, profileReelContext
     void loadFeed(true);
   }, [userId, hasMore, isLoadingMore, loadFeed]);
 
-  const [reelPosterColors, setReelPosterColors] = useState<string[]>([]);
-
-  const onReelPosterColors = useCallback((colors: string[]) => {
-    setReelPosterColors(colors);
-  }, []);
-
-  const posterBackdropImage = reelPosterBackdropImage(reelPosterColors);
+  /** The playing reel's cover image, for the glow. */
+  const [reelCover, setReelCover] = useState<string | null>(null);
 
   // ONE shared, fixed ambience driven by whichever reel is active. The ref
   // always points at the active reel's <video>; the descriptor (id) remounts
@@ -458,7 +423,9 @@ const Reel = ({ initialItems: routeItems, initialUserActions, profileReelContext
   // reel is playing (keyed by the active reel's fileId) and, on large screens,
   // docks beside the reel — pushing the stage (ambience + player) left so the
   // player still fits. Small screens fall back to the shared bottom drawer.
-  const [commentsOpen, setCommentsOpen] = useState(false);
+  const openedFromCreator = (useLocation().state as { reelPanel?: unknown } | null)?.reelPanel === "creator";
+  const [commentsOpen, setCommentsOpen] = useState(openedFromCreator);
+  const [panelTab, setPanelTab] = useState<ReelPanelTab>(openedFromCreator ? "creator" : "comments");
   const [commentsReloadToken, setCommentsReloadToken] = useState(0);
   const [isLargeScreen, setIsLargeScreen] = useState(false);
   // Bounce limit on the comments reload so it can't be mashed to flood the API.
@@ -478,15 +445,7 @@ const Reel = ({ initialItems: routeItems, initialUserActions, profileReelContext
   // The comments panel follows the active reel by INDEX (reported the instant
   // the slide changes), not the ambience callback — that one waits for the video
   // element, so it lagged/blanked the panel on swipe.
-  const [activeReel, setActiveReel] = useState<{
-    fileId: string;
-    ownerId?: string;
-    uniqueId?: string;
-    createdAt?: string | null;
-    isAdult?: boolean;
-    askable?: boolean;
-    duration?: number;
-  } | null>(null);
+  const [activeReel, setActiveReel] = useState<ActiveReelInfo | null>(null);
 
   /** Fire-and-forget flush; keepalive lets it survive navigation. */
   const flushWatchSignals = useCallback(() => {
@@ -507,30 +466,9 @@ const Reel = ({ initialItems: routeItems, initialUserActions, profileReelContext
   }, []);
 
   const onActiveItemChange = useCallback(
-    (info: {
-      fileId: string;
-      ownerId?: string;
-      categories?: string[];
-      uniqueId?: string;
-      createdAt?: string | null;
-      isAdult?: boolean;
-      askable?: boolean;
-      duration?: number;
-      position: number;
-      pool?: string;
-    }) => {
+    (info: ActiveReelInfo) => {
       setActiveReel((prev) =>
-        prev && prev.fileId === info.fileId && prev.ownerId === info.ownerId
-          ? prev
-          : {
-              fileId: info.fileId,
-              ownerId: info.ownerId,
-              uniqueId: info.uniqueId,
-              createdAt: info.createdAt,
-              isAdult: info.isAdult,
-              askable: info.askable,
-              duration: info.duration,
-            },
+        prev && prev.fileId === info.fileId && prev.ownerId === info.ownerId ? prev : info,
       );
 
       const prev = prevReelRef.current;
@@ -620,7 +558,9 @@ const Reel = ({ initialItems: routeItems, initialUserActions, profileReelContext
   const askReelId = userId && activeReel?.askable && activeReel.uniqueId ? activeReel.uniqueId : null;
   const openComments = useCallback((open: boolean) => {
     setCommentsOpen(open);
-    if (open) setAskOpen(false);
+    if (!open) return;
+    setPanelTab("comments");
+    setAskOpen(false);
   }, []);
   const openAsk = useCallback((open: boolean) => {
     setAskOpen(open);
@@ -638,6 +578,9 @@ const Reel = ({ initialItems: routeItems, initialUserActions, profileReelContext
   const closeComments = useCallback(() => setCommentsOpen(false), []);
   useCloseOnTimestampSeek(commentsOpen && !isLargeScreen, closeComments, activeCommentFileId);
   const activeCommentOwnerId = activeReel?.ownerId;
+  const onCommentCountDelta = useCallback((delta: number) => {
+    setActiveReel((prev) => prev && { ...prev, commentCount: Math.max(0, prev.commentCount + delta) });
+  }, []);
   const commentsBody =
     commentsOpen && activeCommentFileId ? (
       <CommentSection
@@ -651,6 +594,7 @@ const Reel = ({ initialItems: routeItems, initialUserActions, profileReelContext
         isReel
         fillHeight
         reloadToken={commentsReloadToken}
+        onCountDelta={onCommentCountDelta}
         className="min-h-0 flex-1"
       />
     ) : null;
@@ -669,81 +613,49 @@ const Reel = ({ initialItems: routeItems, initialUserActions, profileReelContext
         {
           left: sidebarInset,
           "--reel-h": "100dvh",
-          // On desktop the frame runs from under the header to near the bottom,
-          // or the whole height in full screen, like YouTube Shorts.
-          "--reel-frame-top": fullscreen.active ? "0.75rem" : "var(--app-top-nav-h, 3.5rem)",
-          "--reel-frame-h": fullscreen.active
-            ? "calc(100dvh - 1.5rem)"
-            : "calc(100dvh - var(--app-top-nav-h, 3.5rem) - 1.5rem)",
           "--reel-bottom-inset": "var(--app-bottom-nav-h, 0px)",
         } as React.CSSProperties
       }
     >
-      {/* STAGE: ambience + reel deck, and the size container each reel lays
-          itself out against. It shrinks (flex-1) when the comments dock opens,
-          so the reel and its caption rearrange to fit beside the panel. */}
-      <div className="@container/reelstage relative h-full min-h-0 min-w-0 flex-1">
-      {/*
-        Ambient plate ~600px wide (centered): solid zinc-950 + poster palette from the active slide’s thumbnail.
-      */}
-      <div className="pointer-events-none absolute inset-0 z-0" aria-hidden>
+      {/* The glow behind everything. From the width where the sidebar sits
+          beside the page, it covers the whole window: under the header, the
+          see-through sidebar and the floating panel too. */}
+      <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden min-[900px]:fixed" aria-hidden>
         {/* Phones sit on the app's own background; the glow behind a reel there
-            is ambient mode's job, so the poster palette is a desktop thing. */}
-        <div className="absolute inset-0 bg-background lg:bg-zinc-950" />
-        <div className="absolute inset-0 hidden items-center justify-center px-0 lg:flex">
-          <div
-            className={cn(
-              "ambience-wrap pointer-events-none relative z-0 w-full overflow-visible",
-              "h-full max-h-[100dvh] max-w-[min(100vw,600px)]",
-              "lg:h-[min(96dvh,calc(100dvh-1rem))] lg:max-h-[100dvh]",
-              "origin-center scale-[1.2]",
-            )}
-          >
-            <div
-              className="absolute inset-0 blur-3xl opacity-[0.78]"
-              style={{
-                ...(posterBackdropImage ? { backgroundImage: posterBackdropImage } : {}),
-                WebkitMaskImage: `${REEL_AMB_MASKRadial}, ${REEL_AMB_MASKHorizontal}`,
-                WebkitMaskSize: "100% 100%, 100% 100%",
-                WebkitMaskRepeat: "no-repeat, no-repeat",
-                WebkitMaskPosition: "center, center",
-                maskImage: `${REEL_AMB_MASKRadial}, ${REEL_AMB_MASKHorizontal}`,
-                maskSize: "100% 100%, 100% 100%",
-                maskRepeat: "no-repeat, no-repeat",
-                maskPosition: "center, center",
-                maskComposite: "intersect",
-              }}
-            />
-          </div>
-        </div>
-        {/* Stage lights paint here: over the plate, under the deck. */}
-        <div ref={stageSlotRef} className="absolute inset-0 isolate" />
+            is ambient mode's job, so the cover glow is a desktop thing. */}
+        <div className="absolute inset-0 bg-background min-[900px]:bg-zinc-950" />
+        {isLargeScreen ? <ReelGlow cover={reelCover} /> : null}
 
-        {/* The live, shared ambience  one Ambience instance, fixed behind the
-            deck, sized to the active reel's aspect ratio, re-sampling the new
-            video on each swipe (keyed by id). */}
+        {/* The live, shared ambience: one instance that re-samples the new
+            video on each swipe (keyed by id). Desktop stretches it over the
+            whole window; phones size it to the reel and the ambient-size setting. */}
         {ambientEnabled && ambienceDesc && (
           <div className="absolute inset-0 flex items-center justify-center">
             <div
               className={cn(
-                "relative h-full max-h-[100dvh] origin-center overflow-visible opacity-80 lg:h-[var(--reel-frame-h)]",
+                "relative origin-center overflow-visible opacity-80",
+                isLargeScreen ? "h-full w-full scale-110" : "h-full max-h-[100dvh]",
                 finePointer && "blur-3xl",
               )}
-              style={{
-                // Size follows the ambient-size control (1×2×).
-                transform: `scale(${ambientSize})`,
-                aspectRatio:
-                  ambienceDesc.aspect && ambienceDesc.aspect > 0 ? String(ambienceDesc.aspect) : "9 / 16",
-                WebkitMaskImage: `${REEL_AMB_MASKRadial}, ${REEL_AMB_MASKHorizontal}`,
-                WebkitMaskSize: "100% 100%, 100% 100%",
-                WebkitMaskRepeat: "no-repeat, no-repeat",
-                WebkitMaskPosition: "center, center",
-                maskImage: `${REEL_AMB_MASKRadial}, ${REEL_AMB_MASKHorizontal}`,
-                maskSize: "100% 100%, 100% 100%",
-                maskRepeat: "no-repeat, no-repeat",
-                maskPosition: "center, center",
-                maskComposite: "intersect",
-              }}
+              style={
+                isLargeScreen
+                  ? undefined
+                  : {
+                      // Size follows the ambient-size control (1×2×).
+                      transform: `scale(${ambientSize})`,
+                      aspectRatio:
+                        ambienceDesc.aspect && ambienceDesc.aspect > 0 ? String(ambienceDesc.aspect) : "9 / 16",
+                      WebkitMaskImage: `${REEL_AMB_MASKRadial}, ${REEL_AMB_MASKHorizontal}`,
+                      WebkitMaskSize: "100% 100%, 100% 100%",
+                      WebkitMaskRepeat: "no-repeat, no-repeat",
+                      WebkitMaskPosition: "center, center",
+                      maskImage: `${REEL_AMB_MASKRadial}, ${REEL_AMB_MASKHorizontal}`,
+                      maskSize: "100% 100%, 100% 100%",
+                      maskRepeat: "no-repeat, no-repeat",
+                      maskPosition: "center, center",
+                      maskComposite: "intersect",
+                    }
+              }
             >
               <Ambience
                 key={ambienceDesc.id}
@@ -755,7 +667,15 @@ const Reel = ({ initialItems: routeItems, initialUserActions, profileReelContext
             </div>
           </div>
         )}
+        {/* Keeps white text readable however bright the video is. */}
+        <div className="absolute inset-0 hidden bg-black/40 min-[900px]:block" />
       </div>
+
+      {/* STAGE: the reel deck. It shrinks (flex-1) when the side panel opens. On large
+          screens it is dark in every theme, so its controls are too. */}
+      <div className={cn("relative z-[1] h-full min-h-0 min-w-0 flex-1", isLargeScreen && "dark")}>
+      {/* Stage lights paint here: over the glow, under the deck. */}
+      <div ref={stageSlotRef} className="pointer-events-none absolute inset-0 z-0 isolate" aria-hidden />
 
       <div className="relative z-[1] flex h-full min-h-0 flex-col">
       {items.length > 0 ? (
@@ -765,7 +685,7 @@ const Reel = ({ initialItems: routeItems, initialUserActions, profileReelContext
           hasMore={hasMore}
           isLoadingMore={isLoadingMore}
           userActions={userActions}
-          onReelPosterColors={onReelPosterColors}
+          onReelCover={setReelCover}
           onActiveAmbience={onActiveAmbience}
           commentsOpen={commentsOpen}
           onCommentsOpenChange={openComments}
@@ -808,61 +728,45 @@ const Reel = ({ initialItems: routeItems, initialUserActions, profileReelContext
       </div>
       </div>
 
-      {/* Desktop book-form dock for comments or Ask: docks on the right and
-          pushes the stage left (its animated width drives the flex-1 stage). */}
+      {/* Desktop: comments or Ask in a floating panel on the right. Its animated
+          width pushes the stage left, so the reel is never covered. */}
       <div
         className={cn(
-          "hidden shrink-0 overflow-hidden transition-[width] duration-300 ease-out lg:block",
-          dockOpen ? "lg:w-[26rem]" : "lg:w-0",
+          "relative z-[1] hidden shrink-0 overflow-hidden transition-[width] duration-300 ease-out lg:block",
+          dockOpen ? "lg:w-[27rem]" : "lg:w-0",
         )}
       >
-        {commentsOpen && activeCommentFileId ? (
-          <div className="flex h-full w-[26rem] flex-col overflow-hidden border-l border-border bg-background pt-[var(--app-top-nav-h,0px)]">
-            <div className="flex shrink-0 items-center justify-between border-b px-4 py-3">
-              <h2 className="text-base font-semibold text-foreground">Comments</h2>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={reloadComments}
-                  disabled={reloadCoolingDown}
-                  aria-label="Reload comments"
-                  className="rounded-full p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent"
-                >
-                  <RotateCw className={cn("h-4 w-4", reloadCoolingDown && "animate-spin")} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCommentsOpen(false)}
-                  aria-label="Close comments"
-                  className="rounded-full p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-3 py-2">
-              {commentsBody}
+        <div className="h-full w-[27rem] pb-4 pr-4 pt-[calc(var(--app-top-nav-h,0px)+0.5rem)]">
+          <div className={cn("h-full overflow-hidden rounded-2xl bg-background text-foreground", !dockOpen && "invisible")}>
+            {isLargeScreen && commentsOpen && activeReel ? (
+              <ReelSidePanel
+                tab={panelTab}
+                onTabChange={setPanelTab}
+                onClose={closeComments}
+                onReload={reloadComments}
+                reloading={reloadCoolingDown}
+                commentCount={activeReel.commentCount}
+                comments={commentsBody}
+                ownerId={activeReel.ownerId}
+                ownerUsername={activeReel.ownerUsername}
+                currentUniqueId={activeReel.uniqueId}
+              />
+            ) : null}
+            {/* Docked here on desktop; on phones it opens as its own sheet over everything. */}
+            <div className={cn("h-full flex-col overflow-hidden", askOpen && askReelId ? "flex" : "hidden")}>
+              {askReelId && activeReel ? (
+                <AskPanel
+                  key={askReelId}
+                  docked
+                  open={askOpen}
+                  onOpenChange={setAskOpen}
+                  fileId={activeReel.fileId}
+                  uniqueId={askReelId}
+                  duration={activeReel.duration}
+                />
+              ) : null}
             </div>
           </div>
-        ) : null}
-        {/* Docked here on desktop; on phones it opens as its own sheet over everything. */}
-        <div
-          className={cn(
-            "h-full w-[26rem] flex-col overflow-hidden border-l border-border bg-background pt-[var(--app-top-nav-h,0px)]",
-            askOpen && askReelId ? "flex" : "hidden",
-          )}
-        >
-          {askReelId && activeReel ? (
-            <AskPanel
-              key={askReelId}
-              docked
-              open={askOpen}
-              onOpenChange={setAskOpen}
-              fileId={activeReel.fileId}
-              uniqueId={askReelId}
-              duration={activeReel.duration}
-            />
-          ) : null}
         </div>
       </div>
 

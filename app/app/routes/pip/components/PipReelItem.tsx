@@ -1,13 +1,8 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { isMobile } from 'react-device-detect';
 import { Maximize2 } from 'lucide-react';
 import { cn, getThumbnailUrl, getVideoSrc, displayMediaTitle } from '~/lib/utils';
-import {
-  REEL_FALLBACK_ASPECT,
-  readVideoAspectRatio,
-  reelVideoFrameStyle,
-} from '~/lib/reel/reelVideoFrame';
+import { readVideoAspectRatio } from '~/lib/reel/reelVideoFrame';
 import { usePlaybackUrl } from '~/lib/hooks/usePlaybackUrl';
 import ParseFilenameInsert from '~/lib/utils/ShowFileName';
 import { FormattedText } from '~/components/FormattedText';
@@ -73,8 +68,8 @@ export interface PipReelItemProps {
    * Pass `isActive || isVisible` from Swiper. Defaults to true (PiP / vertical-feed keep full player).
    */
   loadHlsPlayer?: boolean;
-  /** `/reel` full-page only: poster-derived palette for the page backdrop (from the same thumbnail as the player). */
-  onReelPosterColors?: (colors: string[]) => void;
+  /** `/reel` full-page only: the cover image the player loaded, for the glow behind the page. */
+  onReelCover?: (src: string) => void;
   /** `/reel` full-page only: reports the active reel's live video so the page renders one shared ambience. */
   onActiveAmbience?: (info: ReelAmbienceInfo) => void;
   /**
@@ -130,7 +125,7 @@ function PipReelItemInner({
   variant = 'pip',
   className,
   loadHlsPlayer = true,
-  onReelPosterColors,
+  onReelCover,
   onActiveAmbience,
   commentsOpen,
   onCommentsOpenChange,
@@ -142,18 +137,16 @@ function PipReelItemInner({
 }: PipReelItemProps) {
   const { userId, playerSettings } = useFileContext();
   const playerBackground = playerSettings?.playerBackground !== false;
-  // On a phone the reel page shows behind its slides (the app background, or
-  // the ambient glow), so the black fill is for the desktop frame and PiP.
-  const slideFill = !playerBackground ? 'bg-transparent' : variant === 'page' ? 'lg:bg-black' : 'bg-black';
+  // The reel page's own glow shows behind its slides, so the black fill is for PiP.
+  const slideFill = playerBackground && variant !== 'page' ? 'bg-black' : 'bg-transparent';
   const navigate = useNavigate();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   /** Drives `useWatchTracking` when the HLS `<video>` mounts (ref alone doesn’t re-render). */
   const [trackedVideoEl, setTrackedVideoEl] = useState<HTMLVideoElement | null>(null);
-  /** Intrinsic W/H from the active `<video>` — sizes the reel frame on `/reel`. */
+  /** Intrinsic W/H from the active `<video>`. */
   const [videoAspect, setVideoAspect] = useState<number | null>(null);
   /** The still's W/H, for a slide showing its thumbnail before its video. */
   const [posterAspect, setPosterAspect] = useState<number | null>(null);
-  const [isReelMobileLayout, setIsReelMobileLayout] = useState(isMobile);
   const reelActionRailDensity = useReelActionRailDensity();
 
   // Comments for the /reel page now live at the PAGE level (one global panel
@@ -640,15 +633,7 @@ function PipReelItemInner({
     setTrackedVideoEl(el);
   }, []);
 
-  useEffect(() => {
-    const mql = window.matchMedia('(max-width: 1023px)');
-    const update = () => setIsReelMobileLayout(isMobile || mql.matches);
-    update();
-    mql.addEventListener('change', update);
-    return () => mql.removeEventListener('change', update);
-  }, []);
-
-  // A slide with its own video measures it while it preloads, so its frame is
+  // A slide with its own video measures it while it preloads, so its fit is
   // right before it scrolls in. With the page's one shared video, only the slide
   // on screen reads it; one that has moved on would take the next reel's shape.
   useEffect(() => {
@@ -680,27 +665,12 @@ function PipReelItemInner({
   const posterFit = cn('h-full w-full object-contain', fillsPhone && 'portrait:max-lg:object-cover');
   const onPosterSize = useCallback((w: number, h: number) => setPosterAspect(w / h), []);
 
-  const reelFrameStyle = useMemo(() => {
-    if (variant !== 'page' || isReelMobileLayout) return undefined;
-    // The width comes from the reel's own row, which already sits between the
-    // sidebar and the comments panel. Only a very wide video is held back by it.
-    return reelVideoFrameStyle(videoAspect ?? REEL_FALLBACK_ASPECT, {
-      // Set by the reel page: under the header to near the bottom, or the full height in full screen.
-      maxHeight: 'var(--reel-frame-h, calc(100dvh - 3rem))',
-      // Height comes first, as on YouTube, but a wide video still leaves each
-      // side its column (--reel-side): the action rail, plus the creator and
-      // caption once the stage has room for them.
-      maxWidth: 'calc(100% - 2 * var(--reel-side, 8rem))',
-    });
-  }, [variant, videoAspect, isReelMobileLayout]);
-
-  const handleReelPosterColorsFromPlayer = useCallback(
-    (payload: { src: string; colors: string[] }) => {
-      if (variant !== 'page' || !isActive) return;
-      onReelPosterColors?.(payload.colors ?? []);
-    },
-    [variant, isActive, onReelPosterColors],
-  );
+  // Reels load ahead of being swiped to, so the cover is kept until this one plays.
+  const [coverSrc, setCoverSrc] = useState<string | null>(null);
+  const handleCover = useCallback((payload: { src: string }) => setCoverSrc(payload.src), []);
+  useEffect(() => {
+    if (isActive && coverSrc) onReelCover?.(coverSrc);
+  }, [isActive, coverSrc, onReelCover]);
 
   const handleVideoPlay = useCallback(() => {
     onVideoTimeForView();
@@ -959,12 +929,7 @@ function PipReelItemInner({
 
   const reelInfoSlot =
     variant === 'page' && showChrome ? (
-      // On the video on phones, and on desktop whenever the reel area is too
-      // narrow for a caption column (comments open, sidebar expanded). With
-      // room to spare it moves out beside the frame, in the block below.
-      <div className="@min-[64rem]/reelstage:hidden">
-        <ReelMetaPanel file={file} item={item} views={views} />
-      </div>
+      <ReelMetaPanel file={file} item={item} views={views} />
     ) : undefined;
 
   const videoPlayerEl =
@@ -1008,9 +973,9 @@ function PipReelItemInner({
             onReelDoubleTapLike={handleReelDoubleTapLike}
             onPlay={handleVideoPlay}
             onVideoRef={handlePlayerVideoRef}
-            callBack={variant === 'page' ? handleReelPosterColorsFromPlayer : undefined}
+            callBack={variant === 'page' ? handleCover : undefined}
             adoptVideoEl={sharedVideoEl ?? undefined}
-            desktopBackdropOnly={variant === 'page'}
+            hideBackdrop={variant === 'page'}
           />
         </PlayQueueProvider>
       </div>
@@ -1065,91 +1030,48 @@ function PipReelItemInner({
         )}
         data-pip-reel-item-id={item.id}
       >
-        <div className="flex h-full min-h-0 w-full items-center justify-center max-lg:items-stretch max-lg:justify-stretch">
+        {/* The player has the whole stage, so the glow shows all around the
+            video and the caption, seek line and actions stay put whatever its shape. */}
+        <div
+          ref={likeBurstHostRef}
+          className={cn(
+            "relative h-full min-h-0 w-full overflow-hidden",
+            // A tall reel on an upright phone fills the screen edge to edge, top included, as in the
+            // app; trimming a little off its sides beats bars above and below. Wider ones stay whole.
+            fillsPhone && "portrait:max-lg:[&_video]:object-cover",
+          )}
+        >
+          {videoPlayerEl}
+
           <div
-            ref={likeBurstHostRef}
-            className={cn(
-              "relative flex h-full w-full max-w-full flex-row items-center justify-center gap-3 lg:gap-4 lg:px-6 lg:pt-[var(--reel-frame-top,0px)] lg:pb-3",
-              "max-lg:gap-0 max-lg:px-0",
-              // Room kept each side of the frame: the action buttons beside the
-              // swiper's next and previous arrows, plus a caption column once
-              // the reel area is wide enough for one.
-              "[--reel-side:8rem] @min-[64rem]/reelstage:[--reel-side:17rem]",
-            )}
-          >
-            {/* Desktop: author + caption in their own flex column LEFT of the video
-                frame (Instagram-web layout) — it shares the row, so it can never
-                overlap the player. On mobile this is overlaid via reelInfoSlot. */}
-            {/* Caption column, only when the reel area has room for it. The
-                column itself stays either way so the frame stays centred. */}
-            <div className="pointer-events-auto z-30 hidden min-w-0 flex-1 basis-0 flex-col items-end justify-end self-stretch pb-8 lg:flex">
-              {showChrome ? (
-                <div className="hidden w-full max-w-[24rem] @min-[64rem]/reelstage:block">
-                  <ReelMetaPanel file={file} item={item} views={views} />
-                </div>
-              ) : null}
-            </div>
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 top-0 z-[11] h-24 bg-gradient-to-b from-black/60 via-black/20 to-transparent lg:hidden"
+          />
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-y-0 right-0 z-[11] w-[30%] max-w-[7rem] bg-gradient-to-l from-black/35 to-transparent lg:hidden"
+          />
+
+          {showChrome ? (
             <div
               className={cn(
-                "relative shrink-0 overflow-hidden",
-                // Reels intentionally have NO player background  the page-level
-                // ambience shows through the letterbox.
-                "bg-transparent",
-                "max-lg:h-[var(--reel-h)] max-lg:min-h-[var(--reel-h)] max-lg:max-h-[var(--reel-h)] max-lg:w-full max-lg:max-w-full",
-                "lg:max-w-full lg:transition-[width,height] lg:duration-300 lg:ease-out",
-                // The framed reel sits below the header, so its own top controls need no room for it.
-                "lg:[--app-top-nav-h:0px]",
-                "max-lg:rounded-none",
-                "lg:rounded-2xl lg:shadow-[0_25px_80px_-15px_rgba(0,0,0,0.9)] lg:ring-1 lg:ring-white/10",
-                // A tall reel on an upright phone fills the screen edge to edge, top included, as in the
-                // app; trimming a little off its sides beats bars above and below. Wider ones stay whole.
-                fillsPhone && "portrait:max-lg:[&_video]:object-cover",
+                // pointer-events-none on the shell so the tall right column
+                // doesn't block the player's top chrome (CC / settings).
+                "swiper-no-swiping absolute z-20 flex flex-col justify-end pointer-events-none",
+                "right-[max(0.25rem,env(safe-area-inset-right))] lg:right-4",
+                // Sits low, level with the caption, the way Instagram's does;
+                // never under the header above or the tab bar below. On desktop
+                // it clears the swiper's arrows above and the control row below.
+                "top-[calc(var(--app-top-nav-h,3.5rem)+0.5rem)] lg:top-[calc(var(--app-top-nav-h,0px)+8rem)]",
+                "bottom-[calc(var(--reel-bottom-inset,0px)+1.625rem)] lg:bottom-[5.5rem]",
               )}
-              style={reelFrameStyle}
             >
-              {videoPlayerEl}
-
-              <div
-                aria-hidden
-                className="pointer-events-none absolute inset-x-0 top-0 z-[11] h-24 bg-gradient-to-b from-black/60 via-black/20 to-transparent"
-              />
-              <div
-                aria-hidden
-                className="pointer-events-none absolute inset-y-0 right-0 z-[11] w-[30%] max-w-[7rem] bg-gradient-to-l from-black/35 to-transparent lg:hidden"
-              />
-
-              {showChrome ? (
-                <div
-                  className={cn(
-                    // pointer-events-none on the shell so the tall right column
-                    // doesn't block the player's top chrome (CC / settings).
-                    "swiper-no-swiping absolute z-20 flex flex-col justify-end lg:hidden pointer-events-none",
-                    "right-[max(0.5rem,env(safe-area-inset-right))]",
-                    // Sits low, level with the caption, the way Instagram's does;
-                    // never under the header above or the tab bar below.
-                    "top-[calc(var(--app-top-nav-h,3.5rem)+0.5rem)]",
-                    "bottom-[calc(var(--reel-bottom-inset,0px)+3rem)]",
-                  )}
-                >
-                  <div className="pointer-events-auto min-h-0 max-h-full overflow-y-auto overscroll-contain touch-pan-y [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                    {actionsEl}
-                  </div>
-                </div>
-              ) : null}
-            </div>
-
-            {/* Right column mirrors the left one (flex-1 basis-0) so the frame stays centered. */}
-            {showChrome ? (
-              <div className="hidden min-w-0 flex-1 basis-0 items-end justify-start self-stretch pb-8 lg:flex">
-                <div className="swiper-no-swiping pointer-events-auto z-30 flex max-h-[min(96dvh,calc(100dvh-1rem))] shrink-0 flex-col items-center overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                  {actionsEl}
-                </div>
+              <div className="pointer-events-auto min-h-0 max-h-full overflow-y-auto overscroll-contain touch-pan-y [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {actionsEl}
               </div>
-            ) : (
-              <div aria-hidden className="hidden min-w-0 flex-1 basis-0 lg:block" />
-            )}
-            {likeBurstOverlay}
-          </div>
+            </div>
+          ) : null}
+          {likeBurstOverlay}
         </div>
       </div>
     );

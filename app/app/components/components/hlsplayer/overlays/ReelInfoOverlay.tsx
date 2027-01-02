@@ -7,7 +7,7 @@ import { usePlayerContext } from "../PlayerContext";
 /** Fallback when ControlBar hasn't measured yet (reels only have the seek strip below). */
 function fallbackReelInfoBottom(mobileLayout: boolean): string {
   return mobileLayout
-    ? "calc(3rem + max(0.75rem, env(safe-area-inset-bottom, 0px)))"
+    ? "1.375rem"
     : "3rem";
 }
 
@@ -28,7 +28,7 @@ function usePlayerMobileLayout(): boolean {
 /**
  * How far up from the player's bottom edge the reel info reaches, so captions
  * can sit above the creator's name instead of on it. 0 while the info is
- * hidden, which it is on wide screens where it moves beside the frame.
+ * hidden.
  */
 export function useReelInfoReserve(
   containerRef: RefObject<HTMLDivElement | null>,
@@ -102,7 +102,7 @@ export function ReelInfoOverlay({
     <div
       className={cn(
         "pointer-events-none absolute inset-x-0 z-[29] max-w-full transition-[bottom] duration-300 ease-out",
-        reserveActionRail && "pr-[4.25rem] sm:pr-[4.5rem] lg:pr-4",
+        reserveActionRail && "pr-14 lg:right-auto lg:w-[26rem] lg:max-w-[calc(100%-6rem)] lg:pr-0",
         className,
       )}
       style={{ bottom }}
@@ -111,13 +111,19 @@ export function ReelInfoOverlay({
           long the caption, so white text stays readable over a light letterbox. */}
       <div
         aria-hidden
-        className="absolute inset-x-0 -top-12 -z-10"
+        className="absolute inset-x-0 -top-12 -z-10 lg:hidden"
         style={{
           bottom: `calc(-1 * ${bottom})`,
           backgroundImage: "linear-gradient(to top, rgb(0 0 0 / 0.95), rgb(0 0 0 / 0.6) calc(100% - 3rem), transparent)",
         }}
       />
-      <div ref={contentRef} className="pointer-events-auto px-3 pb-1 lg:px-4">{children}</div>
+      {/* On desktop the text sits in the corner, over the glow or a wide video, so its shade fades out every way. */}
+      <div
+        aria-hidden
+        className="absolute -inset-x-16 -bottom-28 -top-16 -z-10 hidden lg:block"
+        style={{ backgroundImage: "radial-gradient(closest-side, rgb(0 0 0 / 0.5), rgb(0 0 0 / 0.28) 55%, transparent)" }}
+      />
+      <div ref={contentRef} className="pointer-events-auto px-3 lg:px-5 lg:pb-2">{children}</div>
     </div>
   );
 }

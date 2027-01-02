@@ -32,6 +32,7 @@ import { useSpatialAudio, isSpatialAudioUiSupported } from './hooks/useSpatialAu
 import ControlBar from './controls/ControlBar';
 import { mobileOverlayCircleBtn, playerMenuSurface } from './controls/mobileControlMetrics';
 import { ReelInfoOverlay, useReelInfoReserve } from './overlays/ReelInfoOverlay';
+import ReelDesktopControls from './controls/ReelDesktopControls';
 // EndScreen was replaced by EndCardOverlay (centered 2-card end-of-video surface).
 import BufferingSpinner from './overlays/BufferingSpinner';
 import ErrorOverlay from './overlays/ErrorOverlay';
@@ -154,10 +155,10 @@ export interface HLSPlayerProps {
    */
   adoptVideoEl?: HTMLVideoElement | null;
   /**
-   * Reel page: the black fill and blurred poster behind the video only show in
-   * the desktop layout (`lg`), so on a phone the page behind the player shows.
+   * Reel page: no black fill or blurred poster behind the video, so the page's
+   * own glow shows all around it.
    */
-  desktopBackdropOnly?: boolean;
+  hideBackdrop?: boolean;
 }
 
 const HLSPlayer: React.FC<HLSPlayerProps> = (props) => (
@@ -273,7 +274,7 @@ function PlayerInner({
   reelInfoSlot,
   onReelDoubleTapLike,
   adoptVideoEl = null,
-  desktopBackdropOnly = false,
+  hideBackdrop = false,
 }: HLSPlayerProps) {
   const seriesPlayQueue = useMemo(
     () => withoutReels(seriesUpNextVideos),
@@ -474,18 +475,7 @@ function PlayerInner({
     return () => mql.removeEventListener('change', update);
   }, []);
 
-  const [isDesktopLayout, setIsDesktopLayout] = useState(() =>
-    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true,
-  );
-  useEffect(() => {
-    if (!desktopBackdropOnly) return;
-    const mql = window.matchMedia('(min-width: 1024px)');
-    const update = () => setIsDesktopLayout(mql.matches);
-    update();
-    mql.addEventListener('change', update);
-    return () => mql.removeEventListener('change', update);
-  }, [desktopBackdropOnly]);
-  const posterBackdrop = playerBackground && (!desktopBackdropOnly || isDesktopLayout);
+  const posterBackdrop = playerBackground && !hideBackdrop;
 
   // Portrait / narrow-aspect videos shrink the player to their real aspect even
   // on big screens, and the desktop control roster can't fit in that width
@@ -556,6 +546,18 @@ function PlayerInner({
   const isMiniMobileBar = useMiniMobileBar();
   /** Set on the reel page, which owns the reel's full screen mode. */
   const reelFullscreen = useReelFullscreen();
+  const onReelPage = Boolean(reelFullscreen);
+  const [isWideScreen, setIsWideScreen] = useState(false);
+  useEffect(() => {
+    if (!onReelPage) return;
+    const mql = window.matchMedia('(min-width: 1024px)');
+    const update = () => setIsWideScreen(mql.matches);
+    update();
+    mql.addEventListener('change', update);
+    return () => mql.removeEventListener('change', update);
+  }, [onReelPage]);
+  /** The desktop reel page: the player fills the stage and its controls sit in a row under the seek line. */
+  const reelStage = isReelCtx && embedReelControls && onReelPage && isWideScreen;
   const miniSeekOnly = isMiniDock && isMiniMobileBar;
   // A floating dock has nowhere to go fullscreen to. The button is already
   // hidden there; this closes the keyboard route as well.
@@ -967,7 +969,7 @@ function PlayerInner({
     if (isMobile && !embedReelControls) return;
     if (Date.now() - lastDoubleTapTimeRef.current < 300) return;
     // Reel / mini chrome hidden: first tap just reveals controls (don't also pause).
-    if ((reelEmbedAutoHide || isMiniDock) && !state.reelAuxiliaryChromeVisible) {
+    if (!reelStage && (reelEmbedAutoHide || isMiniDock) && !state.reelAuxiliaryChromeVisible) {
       setReelAuxiliaryChromeVisible(true);
       return;
     }
@@ -989,6 +991,7 @@ function PlayerInner({
     embedReelControls,
     inPipForThisVideo,
     isMiniDock,
+    reelStage,
     reelEmbedAutoHide,
     state.reelAuxiliaryChromeVisible,
     setReelAuxiliaryChromeVisible,
@@ -1478,7 +1481,7 @@ function PlayerInner({
             RIGHT — same split layout as the main player. Uniform 2.25rem buttons via the
             control vars. Shows/hides with the rest of the reel chrome. Phones keep only
             captions here, since tapping the reel already plays and pauses it. */}
-        {isReelCtx && embedReelControls && !inPipForThisVideo && !isMiniDock && (!appReelChrome || authPlayback) && (
+        {isReelCtx && embedReelControls && !reelStage && !inPipForThisVideo && !isMiniDock && (!appReelChrome || authPlayback) && (
           <div
             className={cn(
               'swiper-no-swiping absolute z-[55] flex items-center justify-between left-[max(0.5rem,env(safe-area-inset-left))] right-[max(0.5rem,env(safe-area-inset-right))] top-[calc(var(--app-top-nav-h,3.5rem)+0.5rem)] transition-opacity',
@@ -1611,7 +1614,7 @@ function PlayerInner({
             // pointer, and a11y for the subtree.
             inert={!showControls || undefined}
           >
-            <div className="absolute bottom-0 left-0 right-0 h-32 bg-gradient-to-t from-black/50 to-transparent pointer-events-none" />
+            <div className={cn('absolute bottom-0 left-0 right-0 h-32 bg-gradient-to-t from-black/50 to-transparent pointer-events-none', reelStage && 'hidden')} />
             {/*
               This shell stays pointer-events-none so wheel/trackpad scroll reaches the page
               scroll_container over the video. ControlBar uses pointer-events auto only on its
@@ -1628,12 +1631,19 @@ function PlayerInner({
               onTheaterModeChange={isMobileView ? undefined : handleTheaterModeChange}
               hideControls={effectiveHideControls}
               liftBottomPx={showAudioVisualizer && visualizerWave ? visualizerStripPx : 0}
-              isMobileLayout={isMobileView || isNarrowPlayer}
+              isMobileLayout={isMobileView || (isNarrowPlayer && !reelStage)}
               seekFeedbackActive={showSeekFeedback}
               onBack={onBack}
+              bottomSlot={reelStage ? <ReelDesktopControls /> : undefined}
             />
           </div>
         )}
+
+        {reelStage && state.isPaused && videoRef.current?.dataset.userPaused === '1' ? (
+          <div className="pointer-events-none absolute inset-0 z-[20] flex items-center justify-center" aria-hidden>
+            <Play className="size-20 fill-current text-white/60 drop-shadow-lg" />
+          </div>
+        ) : null}
 
         {/* Wave lives outside the fading control overlay; unmounts fully when off so controls drop back down. */}
         {showAudioVisualizer && visualizerWave && (

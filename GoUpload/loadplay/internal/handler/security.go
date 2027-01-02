@@ -9,6 +9,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 
 	"goupload/loadplay/internal/fingerprint"
+	"goupload/loadplay/internal/noncestore"
 	"goupload/loadplay/internal/token"
 )
 
@@ -72,8 +73,8 @@ func enforcePlaybackSecurity(
 	isManifest bool,
 ) error {
 	// Cast/TV tokens skip the browser-context gate (the TV sends no
-	// Origin/Referer). IP scope (manifest.go), nonce binding (below), guest
-	// caps and rate limits still apply.
+	// Origin/Referer). The network and device budgets (below), guest caps and
+	// rate limits still apply.
 	if !tok.IsCast() {
 		ctx := checkPlaybackContext(c, deps)
 		if !ctx.OK {
@@ -85,11 +86,23 @@ func enforcePlaybackSecurity(
 	// Nonce binding: a token's nonce is locked to the first fingerprint
 	// that uses it. A copy of the URL pasted into another browser /
 	// network gets rejected even if the HMAC + expiry are still valid.
+	// A cast token gets a few devices: AirPlay opens it on the phone, then the TV.
 	if deps.NonceStore != nil && tok.Nonce != "" {
 		fp := replayFingerprint(c)
-		if !deps.NonceStore.Check(tok.Nonce, fp) {
+		check := deps.NonceStore.Check
+		if tok.IsCast() {
+			check = deps.NonceStore.CheckDevice
+		}
+		if !check(tok.Nonce, fp) {
 			deps.Log.Errorf("playback nonce replay unique_id=%s nonce_prefix=%s", tok.FileID, safePrefix(tok.Nonce))
 			return deny(c, fiber.StatusUnauthorized)
+		}
+		if tok.IsCast() {
+			network := fingerprint.Hash(fingerprint.IPPrefix(extractClientIP(c)))
+			if !deps.NonceStore.CheckIP(tok.Nonce, network, noncestore.MaxNetworksPerCastNonce) {
+				deps.Log.Errorf("cast network spread exceeded unique_id=%s nonce_prefix=%s", tok.FileID, safePrefix(tok.Nonce))
+				return deny(c, fiber.StatusUnauthorized)
+			}
 		}
 	}
 	if tok.IsGuest() && tok.GuestPreviewSeconds() <= 0 {

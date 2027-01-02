@@ -21,7 +21,7 @@ export default function PlaybackSpeed() {
     <div className="relative" ref={menuRef}>
       <button
         onClick={() => setOpen(o => !o)}
-        className="px-1.5 py-1 text-xs font-medium text-white hover:bg-white/10 rounded transition-colors min-w-[36px]"
+        className="h-9 min-w-10 rounded-full px-2 text-sm font-medium tabular-nums text-white transition-colors hover:bg-white/10"
         aria-label="Playback speed"
       >
         {state.playbackRate === 1 ? '1x' : `${state.playbackRate}x`}
@@ -33,8 +33,8 @@ export default function PlaybackSpeed() {
             <button
               key={s}
               onClick={() => { setPlaybackRate(s); setOpen(false); }}
-              className={`w-full text-left px-3 py-1.5 text-sm hover:bg-white/10 transition-colors ${
-                state.playbackRate === s ? 'text-sky-400 font-medium' : 'text-white'
+              className={`w-full px-3 py-1.5 text-left text-sm text-white transition-colors hover:bg-white/10 ${
+                state.playbackRate === s ? 'bg-white/15 font-medium' : ''
               }`}
             >
               {s === 1 ? 'Normal' : `${s}x`}

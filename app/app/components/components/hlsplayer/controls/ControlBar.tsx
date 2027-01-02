@@ -1,4 +1,5 @@
 import {
+  type CSSProperties,
   useRef,
   useState,
   useEffect,
@@ -247,7 +248,8 @@ export default function ControlBar({
       return;
     }
     const measure = () => {
-      setReelChromeBottomReservePx(Math.ceil(el.getBoundingClientRect().height) + 12);
+      // On phones the text sits right on the seek line's touch area; desktop leaves a gap.
+      setReelChromeBottomReservePx(Math.ceil(el.getBoundingClientRect().height) + (isMobileLayout ? 0 : 12));
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -481,16 +483,16 @@ export default function ControlBar({
         >
           <div
             ref={bottomStripRef}
-            className="pointer-events-auto absolute bottom-0 left-0 right-0 z-40 flex flex-col px-[var(--hls-ctrl-pad,0.75rem)] pb-[var(--hls-ctrl-pad,0.75rem)] pt-2"
-            // Safe-area inset only in real fullscreen (viewport-relative); embedded
-            // players used to get phantom bottom padding that lifted the controls up.
+            className="pointer-events-auto absolute inset-x-0 bottom-0 z-40 flex flex-col"
+            // The line rests on the tab bar. Without one it clears the home indicator itself.
             style={{
+              '--hls-ctrl-seek-hit': '1.375rem',
               paddingBottom: state.isFullscreen
                 ? 'max(var(--hls-ctrl-pad, 0.75rem), env(safe-area-inset-bottom))'
-                : 'var(--hls-ctrl-pad, 0.75rem)',
-            }}
+                : 'max(0px, calc(env(safe-area-inset-bottom, 0px) - var(--reel-bottom-inset, 0px)))',
+            } as CSSProperties}
           >
-            {!isHidden(hideControls, 'seek') && <SeekBar mobileStyle scaledStyle />}
+            {!isHidden(hideControls, 'seek') && <SeekBar mobileStyle scaledStyle flushBottom />}
           </div>
         </div>
       );
@@ -505,10 +507,11 @@ export default function ControlBar({
         style={{ bottom: `calc(${liftBottomPx}px + var(--reel-bottom-inset, 0px))` }}
       >
         {!isHidden(hideControls, 'seek') && (
-          <div className="px-3 pb-2 pt-1">
+          <div className={cn('px-3 pt-1', bottomSlot ? 'pb-0' : 'pb-2')}>
             <SeekBar />
           </div>
         )}
+        {bottomSlot}
       </div>
     );
   }

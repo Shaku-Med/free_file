@@ -46,3 +46,19 @@ func TestCheck_ExpiredEntryRebinds(t *testing.T) {
 		t.Fatalf("expired entry should rebind to new fingerprint")
 	}
 }
+
+// AirPlay opens a cast token on the phone and then on the TV.
+func TestCastTokenAllowsAFewDevices(t *testing.T) {
+	s := New(time.Minute, 100)
+	for i, fp := range []string{"phone", "tv", "phone", "tv-media", "phone-media"} {
+		if !s.CheckDevice("n", fp) {
+			t.Fatalf("device %d (%s) refused inside the budget", i, fp)
+		}
+	}
+	if s.CheckDevice("n", "stranger") {
+		t.Fatal("device admitted past the budget")
+	}
+	if !s.CheckIP("n", "10.0.0.0", 1) {
+		t.Fatal("device budget was charged to the IP budget")
+	}
+}

@@ -149,10 +149,10 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
       dislikedFileIds: [],
     };
 
-    if (db && userId && fileWithOwner?.id) {
+    if (db && fileWithOwner?.id) {
       const { data: batch } = await db.rpc("get_batch_interactions", {
         p_file_ids: [fileWithOwner.id],
-        p_user_id: userId,
+        p_user_id: userId ?? null,
       });
       const row = Array.isArray(batch) ? batch[0] : null;
       if (row && typeof row === "object" && "file_id" in row) {

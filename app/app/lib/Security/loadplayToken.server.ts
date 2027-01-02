@@ -242,11 +242,14 @@ export function buildPlaybackUrlForFile(
   return built.proof ? { url: built.url, proof: built.proof } : { url: built.url };
 }
 
-// Casting plays a whole movie on a TV, so the token must outlive a short
-// playback window. The fresh nonce is the real lock: it binds to the FIRST
-// device fingerprint that uses it (the TV), so a copied URL is dead on any
-// other network after that.
-const CAST_PLAYBACK_TTL_MS = 6 * 60 * 60_000;
+// The TV can't ask for a new link partway through, so this one gets twice the
+// video's length, and never less than an hour, to cover pausing.
+const CAST_MIN_TTL_MS = 60 * 60_000;
+
+function castTtlMs(duration?: number | null): number {
+  const seconds = Number(duration) || 0;
+  return seconds > 0 ? playbackTtlMs(seconds * 2, CAST_MIN_TTL_MS) : MAX_PLAYBACK_TTL_MS;
+}
 
 /**
  * Mint a cast-scoped LoadPlay master URL for a signed-in user. Flagged `cast`
@@ -254,14 +257,16 @@ const CAST_PLAYBACK_TTL_MS = 6 * 60 * 60_000;
  * NOT IP-bound: on dual-stack home networks the browser reaches us over IPv6
  * while the Chromecast fetches over IPv4, so an IP bind minted from the
  * browser's address 401s the TV's first request and casting never starts.
- * No UA bind either (the TV's UA differs). The nonce first-user lock, expiry,
- * signed-in-only mint, and tool-UA guard carry the protection instead.
+ * No UA bind either (the TV's UA differs). loadplay's small device and network
+ * budgets, expiry, the signed-in-only mint, and the tool-UA guard carry the
+ * protection instead.
  */
 export function buildCastUrlForFile(
   file: {
     unique_id: string;
     endpoint?: string | null;
     file_type?: string | null;
+    duration?: number | null;
   },
   userId: string,
   request?: Request,
@@ -276,7 +281,7 @@ export function buildCastUrlForFile(
     fileId: file.unique_id,
     path,
     userId,
-    ttlMs: CAST_PLAYBACK_TTL_MS,
+    ttlMs: castTtlMs(file.duration),
     cast: true,
   });
   return built?.url ?? null;

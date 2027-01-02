@@ -1,4 +1,6 @@
 import { useEffect } from 'react';
+import { toast } from '~/components/ui/sonner';
+import { useFileContext } from '~/lib/Context/Context';
 import { cn, getThumbnailUrl } from '~/lib/utils';
 import { BASE_URL } from '~/lib/URLS';
 import { mobileOverlayIcon, mobileOverlaySquareBtn } from '../mobileControlMetrics';
@@ -16,8 +18,9 @@ export default function CastButton({
   mobileOverlay?: boolean;
 }) {
   const { videoRef, file, state } = usePlayerContext();
-  const remote = useRemotePlayback(videoRef);
+  const remote = useRemotePlayback(videoRef, file?.unique_id);
   const gcast = useGoogleCast();
+  const { userId } = useFileContext();
 
   // Google Cast (Chrome / Android desktop) when devices are around, else
   // AirPlay / Remote Playback (Safari, iOS).
@@ -52,7 +55,9 @@ export default function CastButton({
       });
       return;
     }
-    void remote.prompt();
+    void remote.prompt().then((ok) => {
+      if (!ok) toast(userId ? "Couldn't connect to the TV. Try again." : 'Sign in to watch on your TV.');
+    });
   };
 
   return (
@@ -60,6 +65,7 @@ export default function CastButton({
       <TooltipTrigger asChild>
         <button
           type="button"
+          onPointerDown={remote.prepare}
           onClick={(e) => {
             if (mobileOverlay) e.stopPropagation();
             runPrompt();
