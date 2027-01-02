@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { airPlayUrl, prepareAirPlay } from '~/lib/playback/airplay.client';
 
 interface RemotePlaybackAPI {
   state: 'connected' | 'connecting' | 'disconnected';
@@ -16,11 +17,13 @@ interface WebKitVideoElement extends HTMLVideoElement {
 
 type VideoWithRemote = HTMLVideoElement & { remote?: RemotePlaybackAPI };
 
-export function useRemotePlayback(videoRef: React.RefObject<HTMLVideoElement | null>) {
+export function useRemotePlayback(
+  videoRef: React.RefObject<HTMLVideoElement | null>,
+  fileId?: string,
+) {
   const [isAvailable, setIsAvailable] = useState(false);
   const [isCasting, setIsCasting] = useState(false);
   const watchIdRef = useRef<number | null>(null);
-  const isAirPlayRef = useRef(false);
   // Track whether the video element has been set up so we can re-run on mount
   const [videoMounted, setVideoMounted] = useState(false);
 
@@ -39,14 +42,28 @@ export function useRemotePlayback(videoRef: React.RefObject<HTMLVideoElement | n
     return () => clearInterval(interval);
   }, [videoRef]);
 
-  const prompt = useCallback(async () => {
+  /** Starts on press, so the link is usually ready by the time the click lands:
+   *  Safari only opens the picker shortly after a tap. */
+  const prepare = useCallback(() => {
+    const video = videoRef.current as WebKitVideoElement | null;
+    if (!video?.webkitShowPlaybackTargetPicker || !fileId) return;
+    void prepareAirPlay(video, fileId);
+  }, [videoRef, fileId]);
+
+  /** False when there was no link for the TV. Safari would still connect, but
+   *  send the sound alone, so the picker stays closed. */
+  const prompt = useCallback(async (): Promise<boolean> => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video) return true;
 
     const webkitVideo = video as WebKitVideoElement;
-    if (isAirPlayRef.current && webkitVideo.webkitShowPlaybackTargetPicker) {
+    if (webkitVideo.webkitShowPlaybackTargetPicker) {
+      if (fileId && !webkitVideo.webkitCurrentPlaybackTargetIsWireless) {
+        if (airPlayUrl(video, fileId)) void prepareAirPlay(video, fileId);
+        else if (!(await prepareAirPlay(video, fileId))) return false;
+      }
       webkitVideo.webkitShowPlaybackTargetPicker();
-      return;
+      return true;
     }
 
     const remote = (video as VideoWithRemote).remote;
@@ -57,7 +74,8 @@ export function useRemotePlayback(videoRef: React.RefObject<HTMLVideoElement | n
         // User cancelled or not supported
       }
     }
-  }, [videoRef]);
+    return true;
+  }, [videoRef, fileId]);
 
   useEffect(() => {
     if (!videoMounted) return;
@@ -71,7 +89,6 @@ export function useRemotePlayback(videoRef: React.RefObject<HTMLVideoElement | n
       (window as any).WebKitPlaybackTargetAvailabilityEvent ||
       webkitVideo.webkitShowPlaybackTargetPicker
     ) {
-      isAirPlayRef.current = true;
       setIsAvailable(true);
 
       // Check initial wireless state
@@ -81,7 +98,6 @@ export function useRemotePlayback(videoRef: React.RefObject<HTMLVideoElement | n
 
       const handleAvailability = (event: any) => {
         const available = event.availability === 'available';
-        isAirPlayRef.current = available;
         if (available) setIsAvailable(true);
       };
 
@@ -161,5 +177,5 @@ export function useRemotePlayback(videoRef: React.RefObject<HTMLVideoElement | n
     setIsAvailable(false);
   }, [videoMounted, videoRef]);
 
-  return { isAvailable, isCasting, prompt };
+  return { isAvailable, isCasting, prepare, prompt };
 }

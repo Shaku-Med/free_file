@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { mintCastUrl } from '~/lib/playback/mint.client';
 
 /**
  * Google Cast (Chromecast) sender integration.
@@ -109,25 +110,6 @@ function initCastSingleton() {
     s.async = true;
     s.onerror = () => console.warn('[cast] failed to load cast_sender.js');
     document.head.appendChild(s);
-  }
-}
-
-async function mintCastUrl(fileId: string): Promise<string | null> {
-  try {
-    const res = await fetch('/api/play/cast-mint', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-      body: JSON.stringify({ fileId }),
-    });
-    if (!res.ok) {
-      console.warn('[cast] cast-mint failed', res.status);
-      return null;
-    }
-    const data = (await res.json()) as { url?: string };
-    return typeof data.url === 'string' ? data.url : null;
-  } catch (e) {
-    console.warn('[cast] cast-mint error', e);
-    return null;
   }
 }
 

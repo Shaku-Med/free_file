@@ -139,6 +139,26 @@ func (s *Store) CheckIP(nonce, ipPrefix string, max int) bool {
 	return true
 }
 
+// MaxDevicesPerCastNonce is how many device fingerprints one cast token may be
+// used by. AirPlay opens the stream on the phone first and then again on the
+// TV, and each of the two can fetch playlists and segments under its own user
+// agent, so locking to the first one always refuses the TV.
+const MaxDevicesPerCastNonce = 4
+
+// CheckDevice is Check for cast tokens: a small budget of fingerprints instead
+// of exactly one. Kept under its own key so it never mixes with the IP budget.
+func (s *Store) CheckDevice(nonce, fingerprint string) bool {
+	if nonce == "" {
+		return true
+	}
+	return s.CheckIP("device|"+nonce, fingerprint, MaxDevicesPerCastNonce)
+}
+
+// MaxNetworksPerCastNonce is how many networks one cast token may be used from.
+// The phone can show up on IPv4, IPv6 or a relay while the TV uses the home
+// address, so one is too few; a link passed around runs out quickly.
+const MaxNetworksPerCastNonce = 4
+
 func (s *Store) maybeSweep(now time.Time) {
 	if now.Sub(s.lastSweepAt) < s.sweepEvery {
 		return

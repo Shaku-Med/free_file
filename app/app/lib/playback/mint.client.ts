@@ -50,3 +50,23 @@ export function playbackProof(url: string): string | null {
   const token = tokenOf(url);
   return token ? proofs.get(token) ?? null : null;
 }
+
+/** Mints a link a TV can open by itself, or null when the server says no. */
+export async function mintCastUrl(fileId: string): Promise<string | null> {
+  try {
+    const res = await fetch('/api/play/cast-mint', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({ fileId }),
+    });
+    if (!res.ok) {
+      console.warn('[cast] cast-mint failed', res.status);
+      return null;
+    }
+    const data = (await res.json()) as { url?: string };
+    return typeof data.url === 'string' ? data.url : null;
+  } catch (e) {
+    console.warn('[cast] cast-mint error', e);
+    return null;
+  }
+}

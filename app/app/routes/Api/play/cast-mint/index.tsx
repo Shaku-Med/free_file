@@ -9,18 +9,21 @@
  *     Chromecast over IPv4, so a browser-IP bind 401s the TV's first fetch
  *   - NOT UA-bound (the TV's user-agent differs)
  *   - flagged `cast` so loadplay skips its browser-origin guard for it
- *   - fresh-nonce + longer TTL (a whole movie), so it locks to the TV on first
- *     use and can't be replayed from another network after that
+ *   - fresh-nonce, with a life that follows the video's length. loadplay lets
+ *     one link be used by a few devices on a few networks (AirPlay opens it on
+ *     the phone, then the TV) and refuses the rest
  *
  * Signed-in only  guests don't get cast URLs. The MINT request itself still
  * goes through the same browser-only guards as /api/play/mint (POST,
  * X-Requested-With, same-origin) so only our JS can ask for one.
  */
 
+import { canServeOwnerContent } from "~/lib/Security/accountStatus.server";
 import { isAuthenticated } from "~/lib/Security/Password";
 import db from "~/lib/Database/supabase";
 import { checkFileAccess } from "~/routes/Dynamic/fun/accessControl";
 import { buildCastUrlForFile } from "~/lib/Security/loadplayToken.server";
+import { rateLimiter } from "~/routes/Auth/fun/rateLimit.server";
 
 const jsonError = (status: number) =>
   new Response(JSON.stringify({ error: "Something's wrong." }), {
@@ -71,6 +74,10 @@ export const action = async ({ request }: { request: Request }) => {
   const userId = user?.id;
   if (!userId) return jsonError(401);
 
+  // A TV link is not encrypted, so nobody gets to collect them in bulk.
+  const limit = await rateLimiter.checkLimit(String(userId), "cast-mint", 30, 10 * 60_000, 10 * 60_000);
+  if (!limit.allowed) return jsonError(429);
+
   let body: { fileId?: unknown };
   try {
     body = (await request.json()) as { fileId?: unknown };
@@ -95,11 +102,16 @@ export const action = async ({ request }: { request: Request }) => {
   );
   if (!access.allowed) return jsonError(403);
 
+  if (!(await canServeOwnerContent(rawFile.owner_id ? String(rawFile.owner_id) : null, String(userId)))) {
+    return jsonError(403);
+  }
+
   const url = buildCastUrlForFile(
     {
       unique_id: rawFile.unique_id,
       endpoint: rawFile.endpoint,
       file_type: rawFile.file_type,
+      duration: rawFile.duration != null ? Number(rawFile.duration) : null,
     },
     userId,
     request,

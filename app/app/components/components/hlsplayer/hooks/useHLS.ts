@@ -6,6 +6,7 @@ import { isLoadplayPlaybackUrl } from '~/lib/Services/loadplayPlayback.client';
 import { requestPlaybackUrlRefresh, playbackAssetPath } from '~/lib/playbackUrlCache';
 import { markLoadedMedia } from '~/lib/playback/loadedMedia';
 import { keyedLoaderClass } from '~/lib/playback/keyLoader.client';
+import { airPlayUrl } from '~/lib/playback/airplay.client';
 import { qualityLines } from '../quality';
 
 function hlsUsesCredentials(url: string): boolean {
@@ -150,6 +151,9 @@ export function useHLS(videoRef: React.RefObject<HTMLVideoElement | null>) {
   // that (not the stall watchdog either) until the user presses Retry or the
   // source changes.
   const failedRef = useRef(false);
+  // True while a TV plays the cast link, and where to pick up again after it.
+  const onTvRef = useRef(false);
+  const resumeAtRef = useRef<number | null>(null);
 
   /** Stop every loader and show the failure, so a dead stream stops hitting the server. */
   const giveUp = useCallback(() => {
@@ -255,6 +259,60 @@ export function useHLS(videoRef: React.RefObject<HTMLVideoElement | null>) {
     };
   }, []);
 
+  // AirPlay. Once a TV is picked it has to open the cast link itself, so hls.js
+  // lets go of the element and the link becomes its source. Afterwards the page
+  // gets its own stream back at the same spot.
+  useEffect(() => {
+    const video = videoRef.current as
+      | (HTMLVideoElement & { webkitCurrentPlaybackTargetIsWireless?: boolean })
+      | null;
+    const fileId = file?.unique_id;
+    if (!video || !fileId || !('webkitCurrentPlaybackTargetIsWireless' in video)) return;
+    let backTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const toTv = (url: string) => {
+      const at = video.currentTime > 0.1 ? video.currentTime : lastKnownGoodTimeRef.current;
+      onTvRef.current = true;
+      // With its own source gone hls.js leaves the element alone as it goes.
+      for (const s of video.querySelectorAll('source:not([data-airplay])')) s.remove();
+      hlsRef.current?.destroy();
+      hlsRef.current = null;
+      lastEnginePathRef.current = 'native';
+      if (video.currentSrc !== url) video.src = url;
+      const start = () => {
+        if (Math.abs(video.currentTime - at) > 1) video.currentTime = at;
+        void video.play().catch(() => {});
+      };
+      if (video.readyState >= 1) start();
+      else video.addEventListener('loadedmetadata', start, { once: true });
+    };
+
+    const onTarget = () => {
+      clearTimeout(backTimer);
+      if (video.webkitCurrentPlaybackTargetIsWireless) {
+        const url = airPlayUrl(video, fileId);
+        if (url && !onTvRef.current) toTv(url);
+        return;
+      }
+      if (!onTvRef.current) return;
+      // Changing the source can report "not wireless" for a moment.
+      backTimer = setTimeout(() => {
+        if (video.webkitCurrentPlaybackTargetIsWireless) return;
+        onTvRef.current = false;
+        resumeAtRef.current = video.currentTime;
+        requestPlaybackUrlRefresh(fileId);
+      }, 1500);
+    };
+
+    const event = 'webkitcurrentplaybacktargetiswirelesschanged';
+    video.addEventListener(event, onTarget);
+    return () => {
+      clearTimeout(backTimer);
+      video.removeEventListener(event, onTarget);
+      onTvRef.current = false;
+    };
+  }, [src ? 1 : 0, file?.unique_id, videoRef, hlsRef]);
+
   // Visibility-resume recovery. ONLY runs when the page comes back and the
   // player is actually in a broken state (real video error, or hls.js error
   // flag set). We do NOT proactively re-mint just because the tab was hidden
@@ -337,7 +395,7 @@ export function useHLS(videoRef: React.RefObject<HTMLVideoElement | null>) {
 
     const triggerRemint = () => {
       const fileId = file?.unique_id;
-      if (!fileId || failedRef.current) return;
+      if (!fileId || failedRef.current || onTvRef.current) return;
       if (typeof src !== 'string' || !isLoadplayPlaybackUrl(src)) {
         // Non-LoadPlay direct URL: a second startLoad kick is the best
         // recovery available without changing the src.
@@ -659,8 +717,10 @@ export function useHLS(videoRef: React.RefObject<HTMLVideoElement | null>) {
           remintAttemptsRef.current = 0;
           applyPendingResume();
           // PiP / watch handoff: jump to the opener's position instead of restarting at 0.
-          if (typeof startTime === 'number' && startTime > 0.1) {
-            startLoadResumingVoD(startTime);
+          const resumeFrom = resumeAtRef.current ?? startTime;
+          resumeAtRef.current = null;
+          if (typeof resumeFrom === 'number' && resumeFrom > 0.1) {
+            startLoadResumingVoD(resumeFrom);
             applyPendingResume();
           }
           const onceLevel = () => {
